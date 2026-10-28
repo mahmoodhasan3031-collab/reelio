@@ -1,0 +1,196 @@
+import sqlite3
+import threading
+import time
+import uuid
+
+from core.downloader import DownloadJob
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    url TEXT NOT NULL,
+    dest TEXT NOT NULL,
+    status TEXT NOT NULL,
+    threads INTEGER NOT NULL,
+    total INTEGER DEFAULT 0,
+    done INTEGER DEFAULT 0,
+    error TEXT,
+    created REAL NOT NULL,
+    updated REAL NOT NULL
+);
+"""
+
+
+class Queue:
+    def __init__(self, db_path: str = "reelio.db", max_concurrent: int = 3):
+        self.db_path = db_path
+        self.max_concurrent = max_concurrent
+        self._lock = threading.Lock()
+        self._jobs = {}
+        self._workers = {}
+        self._init_db()
+        self._load_pending()
+
+    def _conn(self):
+        return sqlite3.connect(self.db_path, check_same_thread=False)
+
+    def _init_db(self):
+        with self._conn() as c:
+            c.executescript(SCHEMA)
+
+    def _load_pending(self):
+        with self._conn() as c:
+            rows = c.execute(
+                "SELECT id, url, dest, status, threads, total, done, error "
+                "FROM jobs WHERE status IN ('pending','running','paused')"
+            ).fetchall()
+        for jid, url, dest, status, threads, total, done, error in rows:
+            new_status = "pending" if status == "running" else status
+            self._jobs[jid] = {
+                "url": url,
+                "dest": dest,
+                "status": new_status,
+                "threads": threads,
+                "job": None,
+                "done": done or 0,
+                "total": total or 0,
+                "error": error,
+            }
+            if new_status != status:
+                self._save(jid, status=new_status)
+
+    def _save(self, jid, **fields):
+        fields["updated"] = time.time()
+        cols = ", ".join(f"{k}=?" for k in fields)
+        vals = list(fields.values()) + [jid]
+        with self._conn() as c:
+            c.execute(f"UPDATE jobs SET {cols} WHERE id=?", vals)
+
+    def add(self, url: str, dest: str, threads: int = 8) -> str:
+        jid = uuid.uuid4().hex[:12]
+        now = time.time()
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO jobs (id, url, dest, status, threads, total, done, "
+                "error, created, updated) VALUES (?, ?, ?, 'pending', ?, 0, 0, NULL, ?, ?)",
+                (jid, url, dest, threads, now, now),
+            )
+        with self._lock:
+            self._jobs[jid] = {
+                "url": url,
+                "dest": dest,
+                "status": "pending",
+                "threads": threads,
+                "job": None,
+                "done": 0,
+                "total": 0,
+                "error": None,
+            }
+        return jid
+
+    def list_jobs(self):
+        with self._lock:
+            snapshot = [
+                {
+                    "id": jid,
+                    "url": j["url"],
+                    "dest": j["dest"],
+                    "status": j["status"],
+                    "threads": j["threads"],
+                    "done": j.get("done", 0),
+                    "total": j.get("total", 0),
+                    "error": j.get("error"),
+                }
+                for jid, j in self._jobs.items()
+            ]
+        return snapshot
+
+    def start(self, jid: str, progress_cb=None):
+        with self._lock:
+            if jid not in self._jobs:
+                raise KeyError(jid)
+            if jid in self._workers:
+                return
+            info = self._jobs[jid]
+            info["status"] = "running"
+            info["error"] = None
+            job = DownloadJob(info["url"], info["dest"], info["threads"])
+            info["job"] = job
+        self._save(jid, status="running", error=None)
+
+        def progress(done, total):
+            info["done"] = done
+            info["total"] = total
+            self._save(jid, done=done, total=total)
+            if progress_cb:
+                progress_cb(jid, done, total)
+
+        def runner():
+            try:
+                job.download(progress=progress)
+                if job.stopped:
+                    info["status"] = "cancelled"
+                    self._save(jid, status="cancelled")
+                    return
+                info["status"] = "done"
+                self._save(jid, status="done", done=info.get("total", 0))
+            except Exception as e:
+                info["status"] = "failed"
+                info["error"] = str(e)
+                self._save(jid, status="failed", error=str(e))
+            finally:
+                with self._lock:
+                    self._workers.pop(jid, None)
+
+        t = threading.Thread(target=runner, daemon=True)
+        with self._lock:
+            self._workers[jid] = t
+        t.start()
+
+    def start_all(self, progress_cb=None):
+        with self._lock:
+            pending = [jid for jid, j in self._jobs.items() if j["status"] == "pending"]
+        for jid in pending[: self.max_concurrent]:
+            self.start(jid, progress_cb)
+
+    def pause(self, jid: str):
+        with self._lock:
+            info = self._jobs.get(jid)
+            if not info or info.get("job") is None:
+                return
+            info["job"].paused = True
+            info["status"] = "paused"
+        self._save(jid, status="paused")
+
+    def resume(self, jid: str):
+        with self._lock:
+            info = self._jobs.get(jid)
+            if not info:
+                return
+            if info.get("job") is not None:
+                info["job"].paused = False
+                info["status"] = "running"
+                self._save(jid, status="running")
+                return
+            if info["status"] == "paused":
+                restart = True
+            else:
+                restart = False
+        if restart:
+            self.start(jid)
+
+    def cancel(self, jid: str):
+        with self._lock:
+            info = self._jobs.get(jid)
+            if not info:
+                return
+            if info.get("job") is not None:
+                info["job"].stopped = True
+            info["status"] = "cancelled"
+        self._save(jid, status="cancelled")
+
+    def wait(self, jid: str, timeout: float = None):
+        with self._lock:
+            t = self._workers.get(jid)
+        if t:
+            t.join(timeout)

@@ -1,0 +1,14 @@
+﻿venv/
+__pycache__/
+*.pyc
+*.db
+*.bin
+*.zip
+*.part
+*.state.json
+test.bin
+dl1.bin
+dl2.bin
+reelio.db
+test_queue.db
+.DS_Store
