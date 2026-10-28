@@ -12,3 +12,7 @@ dl2.bin
 reelio.db
 test_queue.db
 .DS_Store
+.reelio_keys/
+*.pem
+ledger.csv
+serial.txt
