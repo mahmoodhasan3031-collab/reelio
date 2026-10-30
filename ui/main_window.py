@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 
 from core.queue import Queue
 from ui.settings_dialog import SettingsDialog, load_config
+from ui.themes import DARK_QSS, LIGHT_QSS
 
 ENGINE_A_EXTENSIONS = (
     ".mp4",
@@ -61,9 +62,11 @@ class MainWindow(QMainWindow):
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["URL", "Status", "Progress", "Actions"])
-        self.table.horizontalHeader().setSectionResizeMode(
-            3, QHeaderView.ResizeToContents
-        )
+        header = self.table.horizontalHeader()
+        header.setSectionResizeMode(0, QHeaderView.Stretch)
+        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         layout.addWidget(self.table)
 
         self.status_label = QLabel("Ready")
@@ -74,6 +77,7 @@ class MainWindow(QMainWindow):
         self.config = load_config()
         self.download_folder = self.config.get("download_folder") or os.getcwd()
         os.makedirs(self.download_folder, exist_ok=True)
+        self._apply_theme(self.config.get("theme"))
 
         self.queue = Queue("reelio.db", max_concurrent=2, out_dir=self.download_folder)
         self._latest = {}
@@ -143,9 +147,19 @@ class MainWindow(QMainWindow):
         self.download_folder = cfg.get("download_folder") or os.getcwd()
         os.makedirs(self.download_folder, exist_ok=True)
         self.queue.out_dir = self.download_folder
+        self._apply_theme(cfg.get("theme"))
         self.status_label.setText(
             f"Settings saved — downloads go to: {self.download_folder}"
         )
+
+    def _apply_theme(self, theme):
+        t = (theme or "system").lower()
+        if t == "dark":
+            self.setStyleSheet(DARK_QSS)
+        elif t == "light":
+            self.setStyleSheet(LIGHT_QSS)
+        else:
+            self.setStyleSheet("")
 
     def _on_progress(self, jid, done, total):
         # Runs on the download thread — no widget access here.
