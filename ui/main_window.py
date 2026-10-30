@@ -10,10 +10,10 @@ os.environ["PATH"] = (
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QMainWindow,
-    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.queue import Queue
+from ui.settings_dialog import SettingsDialog, load_config
 
 ENGINE_A_EXTENSIONS = (
     ".mp4",
@@ -60,6 +61,9 @@ class MainWindow(QMainWindow):
 
         self.table = QTableWidget(0, 4)
         self.table.setHorizontalHeaderLabels(["URL", "Status", "Progress", "Actions"])
+        self.table.horizontalHeader().setSectionResizeMode(
+            3, QHeaderView.ResizeToContents
+        )
         layout.addWidget(self.table)
 
         self.status_label = QLabel("Ready")
@@ -67,7 +71,11 @@ class MainWindow(QMainWindow):
 
         self.setCentralWidget(central)
 
-        self.queue = Queue("reelio.db", max_concurrent=2)
+        self.config = load_config()
+        self.download_folder = self.config.get("download_folder") or os.getcwd()
+        os.makedirs(self.download_folder, exist_ok=True)
+
+        self.queue = Queue("reelio.db", max_concurrent=2, out_dir=self.download_folder)
         self._latest = {}
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh_table)
@@ -84,16 +92,33 @@ class MainWindow(QMainWindow):
         self.table.setItem(row, 0, url_item)
         self.table.setItem(row, 1, QTableWidgetItem(status))
         self.table.setItem(row, 2, QTableWidgetItem("0%"))
-        self.table.setCellWidget(row, 3, QPushButton("⋮"))
 
         if url.lower().endswith(ENGINE_A_EXTENSIONS):
-            dest = url.split("/")[-1] or "download.bin"
+            dest = os.path.join(
+                self.download_folder, url.split("/")[-1] or "download.bin"
+            )
         else:
             dest = "media_download.mp4"
         jid = self.queue.add(url, dest)
         url_item.setData(Qt.UserRole, jid)
+        self._add_action_buttons(row, jid)
         self.queue.start(jid, self._on_progress)
         return row
+
+    def _add_action_buttons(self, row: int, jid: str):
+        panel = QWidget()
+        lay = QHBoxLayout(panel)
+        lay.setContentsMargins(2, 0, 2, 0)
+        lay.setSpacing(2)
+        pause_btn = QPushButton("Pause")
+        resume_btn = QPushButton("Resume")
+        cancel_btn = QPushButton("Cancel")
+        pause_btn.clicked.connect(lambda: self.queue.pause(jid))
+        resume_btn.clicked.connect(lambda: self.queue.resume(jid))
+        cancel_btn.clicked.connect(lambda: self.queue.cancel(jid))
+        for b in (pause_btn, resume_btn, cancel_btn):
+            lay.addWidget(b)
+        self.table.setCellWidget(row, 3, panel)
 
     def update_job(self, row: int, status: str = None, progress: int = None):
         if status is not None:
@@ -109,7 +134,18 @@ class MainWindow(QMainWindow):
         self.url_input.clear()
 
     def on_settings_clicked(self):
-        QMessageBox.information(self, "Settings", "Settings coming soon")
+        dlg = SettingsDialog(self.config, self)
+        dlg.settings_saved.connect(self._apply_settings)
+        dlg.exec()
+
+    def _apply_settings(self, cfg: dict):
+        self.config = cfg
+        self.download_folder = cfg.get("download_folder") or os.getcwd()
+        os.makedirs(self.download_folder, exist_ok=True)
+        self.queue.out_dir = self.download_folder
+        self.status_label.setText(
+            f"Settings saved — downloads go to: {self.download_folder}"
+        )
 
     def _on_progress(self, jid, done, total):
         # Runs on the download thread — no widget access here.
