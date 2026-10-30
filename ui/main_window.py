@@ -1,3 +1,12 @@
+import os
+from pathlib import Path
+
+os.environ["PATH"] = (
+    os.environ.get("PATH", "")
+    + os.pathsep
+    + str(Path(__file__).resolve().parent.parent / "tools" / "bin")
+)
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -83,10 +92,7 @@ class MainWindow(QMainWindow):
             dest = "media_download.mp4"
         jid = self.queue.add(url, dest)
         url_item.setData(Qt.UserRole, jid)
-        if url.lower().endswith(ENGINE_A_EXTENSIONS):
-            self.queue.start(jid, self._on_progress)
-        # Engine B (media pages): row stays pending until Queue learns
-        # to drive MediaDownloader.
+        self.queue.start(jid, self._on_progress)
         return row
 
     def update_job(self, row: int, status: str = None, progress: int = None):
