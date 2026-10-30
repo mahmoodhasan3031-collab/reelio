@@ -4,6 +4,7 @@ import time
 import uuid
 
 from core.downloader import DownloadJob
+from core.media import MediaDownloader
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -20,11 +21,34 @@ CREATE TABLE IF NOT EXISTS jobs (
 );
 """
 
+ENGINE_A_EXTENSIONS = (
+    ".mp4",
+    ".zip",
+    ".exe",
+    ".pdf",
+    ".bin",
+    ".7z",
+    ".rar",
+    ".iso",
+    ".mp3",
+    ".dat",
+)
+
+
+def _engine_for(url: str) -> str:
+    return "A" if url.lower().endswith(ENGINE_A_EXTENSIONS) else "B"
+
 
 class Queue:
-    def __init__(self, db_path: str = "reelio.db", max_concurrent: int = 3):
+    def __init__(
+        self,
+        db_path: str = "reelio.db",
+        max_concurrent: int = 3,
+        out_dir: str = ".",
+    ):
         self.db_path = db_path
         self.max_concurrent = max_concurrent
+        self.out_dir = out_dir
         self._lock = threading.Lock()
         self._jobs = {}
         self._workers = {}
@@ -51,7 +75,9 @@ class Queue:
                 "dest": dest,
                 "status": new_status,
                 "threads": threads,
+                "engine": _engine_for(url),
                 "job": None,
+                "media_dl": None,
                 "done": done or 0,
                 "total": total or 0,
                 "error": error,
@@ -68,6 +94,7 @@ class Queue:
 
     def add(self, url: str, dest: str, threads: int = 8) -> str:
         jid = uuid.uuid4().hex[:12]
+        engine = _engine_for(url)
         now = time.time()
         with self._conn() as c:
             c.execute(
@@ -81,7 +108,9 @@ class Queue:
                 "dest": dest,
                 "status": "pending",
                 "threads": threads,
+                "engine": engine,
                 "job": None,
+                "media_dl": None,
                 "done": 0,
                 "total": 0,
                 "error": None,
@@ -114,8 +143,6 @@ class Queue:
             info = self._jobs[jid]
             info["status"] = "running"
             info["error"] = None
-            job = DownloadJob(info["url"], info["dest"], info["threads"])
-            info["job"] = job
         self._save(jid, status="running", error=None)
 
         def progress(done, total):
@@ -125,22 +152,47 @@ class Queue:
             if progress_cb:
                 progress_cb(jid, done, total)
 
-        def runner():
-            try:
-                job.download(progress=progress)
-                if job.stopped:
-                    info["status"] = "cancelled"
-                    self._save(jid, status="cancelled")
-                    return
-                info["status"] = "done"
-                self._save(jid, status="done", done=info.get("total", 0))
-            except Exception as e:
-                info["status"] = "failed"
-                info["error"] = str(e)
-                self._save(jid, status="failed", error=str(e))
-            finally:
-                with self._lock:
-                    self._workers.pop(jid, None)
+        engine = info.get("engine") or _engine_for(info["url"])
+        if engine == "B":
+            media_dl = MediaDownloader(self.out_dir, progress_cb=progress)
+            info["media_dl"] = media_dl
+
+            def runner():
+                try:
+                    media_dl.download(info["url"])
+                    info["status"] = "done"
+                    self._save(jid, status="done", done=info.get("total", 0))
+                except Exception as e:
+                    if media_dl.cancelled:
+                        info["status"] = "cancelled"
+                        self._save(jid, status="cancelled")
+                    else:
+                        info["status"] = "failed"
+                        info["error"] = str(e)
+                        self._save(jid, status="failed", error=str(e))
+                finally:
+                    with self._lock:
+                        self._workers.pop(jid, None)
+        else:
+            job = DownloadJob(info["url"], info["dest"], info["threads"])
+            info["job"] = job
+
+            def runner():
+                try:
+                    job.download(progress=progress)
+                    if job.stopped:
+                        info["status"] = "cancelled"
+                        self._save(jid, status="cancelled")
+                        return
+                    info["status"] = "done"
+                    self._save(jid, status="done", done=info.get("total", 0))
+                except Exception as e:
+                    info["status"] = "failed"
+                    info["error"] = str(e)
+                    self._save(jid, status="failed", error=str(e))
+                finally:
+                    with self._lock:
+                        self._workers.pop(jid, None)
 
         t = threading.Thread(target=runner, daemon=True)
         with self._lock:
@@ -186,6 +238,8 @@ class Queue:
                 return
             if info.get("job") is not None:
                 info["job"].stopped = True
+            if info.get("media_dl") is not None:
+                info["media_dl"].cancel()
             info["status"] = "cancelled"
         self._save(jid, status="cancelled")
 

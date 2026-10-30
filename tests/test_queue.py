@@ -1,11 +1,23 @@
 import http.server
+import os
+import shutil
 import sqlite3
+import sys
 import tempfile
 import threading
 import time
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from core.queue import Queue
+
+# Engine B needs ffmpeg (merging) and deno (yt-dlp JS challenges) on PATH.
+# If the project ships them in tools/bin, make them visible before any
+# download starts.
+_TOOLS_BIN = Path(__file__).resolve().parent.parent / "tools" / "bin"
+if _TOOLS_BIN.exists():
+    os.environ["PATH"] = str(_TOOLS_BIN) + os.pathsep + os.environ.get("PATH", "")
 
 SIZE = 2 * 1024 * 1024
 PAYLOAD = b"x" * SIZE
@@ -67,6 +79,39 @@ def test_cancel_mid_flight_stays_cancelled():
         srv.shutdown()
 
 
+def test_engine_b():
+    tmpdir = tempfile.mkdtemp()
+    db = str(Path(tmpdir) / "test_engine_b.db")
+    q = Queue(db_path=db, max_concurrent=1, out_dir=tmpdir)
+    events = []
+    try:
+        jid = q.add(
+            "https://www.youtube.com/watch?v=jNQXAC9IVRw", "youtube_test.mp4"
+        )
+        assert q._jobs[jid]["engine"] == "B", "URL should route to Engine B"
+        q.start(jid, lambda j, d, t: events.append((j, d, t)))
+        q.wait(jid, timeout=30)
+        result = [j for j in q.list_jobs() if j["id"] == jid][0]
+        assert result["status"] == "done", (
+            f"status={result['status']!r} error={result['error']!r}"
+        )
+        assert events, "no progress events"
+        media = [
+            p
+            for p in Path(tmpdir).iterdir()
+            if p.suffix.lower() in (".mp4", ".webm", ".mkv")
+            and p.stat().st_size > 0
+        ]
+        assert media, f"no media file produced in {tmpdir}"
+        print(
+            f"  test_engine_b: PASSED  file={media[0].name} "
+            f"({media[0].stat().st_size} bytes, {len(events)} progress events)"
+        )
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+
+
 if __name__ == "__main__":
     test_cancel_mid_flight_stays_cancelled()
     print("test_cancel_mid_flight_stays_cancelled: PASSED")
+    test_engine_b()
