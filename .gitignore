@@ -16,3 +16,9 @@ test_queue.db
 *.pem
 ledger.csv
 serial.txt
+dist/
+build/
+Output/
+*.webm
+*.mp4
+test_ui.db
