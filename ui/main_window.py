@@ -131,5 +131,10 @@ class MainWindow(QMainWindow):
                 status_text = f"failed: {j['error'][:60]}"
             self.table.item(row, 1).setText(status_text)
             done, total = j.get("done", 0), j.get("total", 0)
-            pct = int(done * 100 / total) if total else 0
+            if j["status"] == "done":
+                pct = 100
+            elif total > 0:
+                pct = int(done * 100 / total)
+            else:
+                pct = 0
             self.table.item(row, 2).setText(f"{pct}%")
