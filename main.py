@@ -8,6 +8,10 @@ from ui.main_window import MainWindow
 
 def main():
     app = QApplication(sys.argv)
+    # Fusion gives the QSS themes a consistent base across Windows styles.
+    app.setStyle("Fusion")
+
+    # License gate: nothing is shown until a valid key is registered.
     key, ok = QInputDialog.getText(None, "License", "Enter your Reelio license key:")
     if not ok or not key.strip():
         QMessageBox.critical(

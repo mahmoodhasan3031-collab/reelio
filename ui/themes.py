@@ -1,211 +1,238 @@
-"""Simple Dark/Light QSS themes for the Reelio UI."""
+"""Dark/Light QSS themes for the Reelio UI.
 
-DARK_QSS = """
-QMainWindow, QDialog {
-    background-color: #09090b;
+The global QWidget rule gives the baseline so the QSS reliably overrides
+the native Windows style; more specific rules layer the sidebar and
+card "glass" panels on top.
+"""
+
+_DARK_SCROLL = """
+QScrollBar:vertical, QScrollBar:horizontal { background: transparent; }
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal {
+    background: #27272a; border-radius: 4px; min-height: 24px; min-width: 24px;
 }
+QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {
+    background: #3f3f46;
+}
+QScrollBar::add-line, QScrollBar::sub-line,
+QScrollBar::add-page, QScrollBar::sub-page { background: none; border: none; }
+"""
 
-QWidget {
+_LIGHT_SCROLL = """
+QScrollBar:vertical, QScrollBar:horizontal { background: transparent; }
+QScrollBar::handle:vertical, QScrollBar::handle:horizontal {
+    background: #d4d4d8; border-radius: 4px; min-height: 24px; min-width: 24px;
+}
+QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {
+    background: #a1a1aa;
+}
+QScrollBar::add-line, QScrollBar::sub-line,
+QScrollBar::add-page, QScrollBar::sub-page { background: none; border: none; }
+"""
+
+DARK_QSS = f"""
+QWidget {{
+    background-color: #09090b;
     color: #fafafa;
     font-size: 13px;
-}
+}}
 
-QLabel {
-    background: transparent;
+QLabel {{ background: transparent; }}
+
+#brand {{
+    font-size: 20px;
+    font-weight: 800;
     color: #fafafa;
-}
+    padding: 6px;
+}}
 
-QLineEdit, QComboBox {
+#version {{ color: #52525b; font-size: 11px; padding: 4px 6px; }}
+
+#statusLabel {{ color: #71717a; }}
+
+#sidebar {{
+    background-color: rgba(255, 255, 255, 0.03);
+    border-right: 1px solid #1f1f23;
+}}
+
+#contentCard {{
+    background-color: rgba(255, 255, 255, 0.02);
+}}
+
+QPushButton#navBtn {{
+    background-color: transparent;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 12px;
+    text-align: left;
+    color: #a1a1aa;
+    font-weight: 600;
+}}
+
+QPushButton#navBtn:hover {{
+    background-color: rgba(255, 255, 255, 0.06);
+    color: #fafafa;
+}}
+
+QPushButton#navBtn:checked {{
+    background-color: rgba(59, 130, 246, 0.18);
+    color: #fafafa;
+}}
+
+QLineEdit, QComboBox {{
     background-color: #18181b;
     color: #fafafa;
     border: 1px solid #27272a;
-    border-radius: 6px;
-    padding: 5px 8px;
-}
+    border-radius: 8px;
+    padding: 7px 10px;
+}}
 
-QLineEdit:focus, QComboBox:focus {
-    border: 1px solid #3b82f6;
-}
+QLineEdit:focus, QComboBox:focus {{ border: 1px solid #3b82f6; }}
 
-QComboBox::drop-down {
-    border: none;
-    width: 22px;
-}
+QComboBox::drop-down {{ border: none; width: 22px; }}
 
-QComboBox QAbstractItemView {
+QComboBox QAbstractItemView {{
     background-color: #18181b;
     color: #fafafa;
     border: 1px solid #27272a;
     selection-background-color: #27272a;
     selection-color: #fafafa;
     outline: none;
-}
+}}
 
-QPushButton {
+QPushButton {{
     background-color: #18181b;
     color: #fafafa;
     border: 1px solid #27272a;
-    border-radius: 6px;
-    padding: 5px 12px;
-}
+    border-radius: 8px;
+    padding: 6px 14px;
+}}
 
-QPushButton:hover {
-    background-color: #27272a;
-}
+QPushButton:hover {{ background-color: #27272a; }}
+QPushButton:pressed {{ background-color: #3f3f46; }}
+QPushButton:default {{ border: 1px solid #3b82f6; }}
 
-QPushButton:pressed {
-    background-color: #3f3f46;
-}
-
-QPushButton:default {
-    border: 1px solid #3b82f6;
-}
-
-QTableWidget {
-    background-color: #09090b;
+QTableWidget {{
+    background-color: #0c0c0f;
     color: #fafafa;
-    gridline-color: #1f1f23;
+    gridline-color: #1c1c21;
     border: 1px solid #27272a;
-    border-radius: 6px;
+    border-radius: 10px;
     selection-background-color: #1d4ed8;
     selection-color: #fafafa;
-}
+}}
 
-QHeaderView::section {
-    background-color: #18181b;
+QHeaderView::section {{
+    background-color: #121216;
     color: #a1a1aa;
     border: none;
-    border-right: 1px solid #27272a;
-    padding: 5px 6px;
-}
+    border-right: 1px solid #1f1f23;
+    padding: 6px 8px;
+}}
 
-QTableCornerButton::section {
-    background-color: #18181b;
-    border: none;
-}
-
-QScrollBar:vertical, QScrollBar:horizontal {
-    background: transparent;
-}
-
-QScrollBar::handle:vertical, QScrollBar::handle:horizontal {
-    background: #27272a;
-    border-radius: 4px;
-    min-height: 24px;
-}
-
-QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {
-    background: #3f3f46;
-}
-
-QScrollBar::add-line, QScrollBar::sub-line,
-QScrollBar::add-page, QScrollBar::sub-page {
-    background: none;
-    border: none;
-}
+QTableCornerButton::section {{ background-color: #121216; border: none; }}
+{_DARK_SCROLL}
 """
 
-LIGHT_QSS = """
-QMainWindow, QDialog {
+LIGHT_QSS = f"""
+QWidget {{
     background-color: #ffffff;
-}
-
-QWidget {
     color: #18181b;
     font-size: 13px;
-}
+}}
 
-QLabel {
-    background: transparent;
+QLabel {{ background: transparent; }}
+
+#brand {{
+    font-size: 20px;
+    font-weight: 800;
     color: #18181b;
-}
+    padding: 6px;
+}}
 
-QLineEdit, QComboBox {
+#version {{ color: #a1a1aa; font-size: 11px; padding: 4px 6px; }}
+
+#statusLabel {{ color: #71717a; }}
+
+#sidebar {{
+    background-color: rgba(0, 0, 0, 0.03);
+    border-right: 1px solid #e4e4e7;
+}}
+
+#contentCard {{
+    background-color: rgba(0, 0, 0, 0.015);
+}}
+
+QPushButton#navBtn {{
+    background-color: transparent;
+    border: none;
+    border-radius: 8px;
+    padding: 10px 12px;
+    text-align: left;
+    color: #71717a;
+    font-weight: 600;
+}}
+
+QPushButton#navBtn:hover {{
+    background-color: rgba(0, 0, 0, 0.05);
+    color: #18181b;
+}}
+
+QPushButton#navBtn:checked {{
+    background-color: rgba(59, 130, 246, 0.12);
+    color: #18181b;
+}}
+
+QLineEdit, QComboBox {{
     background-color: #ffffff;
     color: #18181b;
     border: 1px solid #e4e4e7;
-    border-radius: 6px;
-    padding: 5px 8px;
-}
+    border-radius: 8px;
+    padding: 7px 10px;
+}}
 
-QLineEdit:focus, QComboBox:focus {
-    border: 1px solid #3b82f6;
-}
+QLineEdit:focus, QComboBox:focus {{ border: 1px solid #3b82f6; }}
 
-QComboBox::drop-down {
-    border: none;
-    width: 22px;
-}
+QComboBox::drop-down {{ border: none; width: 22px; }}
 
-QComboBox QAbstractItemView {
+QComboBox QAbstractItemView {{
     background-color: #ffffff;
     color: #18181b;
     border: 1px solid #e4e4e7;
     selection-background-color: #e4e4e7;
     selection-color: #18181b;
     outline: none;
-}
+}}
 
-QPushButton {
+QPushButton {{
     background-color: #ffffff;
     color: #18181b;
     border: 1px solid #e4e4e7;
-    border-radius: 6px;
-    padding: 5px 12px;
-}
+    border-radius: 8px;
+    padding: 6px 14px;
+}}
 
-QPushButton:hover {
-    background-color: #f4f4f5;
-}
+QPushButton:hover {{ background-color: #f4f4f5; }}
+QPushButton:pressed {{ background-color: #e4e4e7; }}
+QPushButton:default {{ border: 1px solid #3b82f6; }}
 
-QPushButton:pressed {
-    background-color: #e4e4e7;
-}
-
-QPushButton:default {
-    border: 1px solid #3b82f6;
-}
-
-QTableWidget {
+QTableWidget {{
     background-color: #ffffff;
     color: #18181b;
-    gridline-color: #e4e4e7;
+    gridline-color: #ececee;
     border: 1px solid #e4e4e7;
-    border-radius: 6px;
+    border-radius: 10px;
     selection-background-color: #dbeafe;
     selection-color: #18181b;
-}
+}}
 
-QHeaderView::section {
+QHeaderView::section {{
     background-color: #fafafa;
     color: #71717a;
     border: none;
     border-right: 1px solid #e4e4e7;
-    padding: 5px 6px;
-}
+    padding: 6px 8px;
+}}
 
-QTableCornerButton::section {
-    background-color: #fafafa;
-    border: none;
-}
-
-QScrollBar:vertical, QScrollBar:horizontal {
-    background: transparent;
-}
-
-QScrollBar::handle:vertical, QScrollBar::handle:horizontal {
-    background: #d4d4d8;
-    border-radius: 4px;
-    min-height: 24px;
-}
-
-QScrollBar::handle:vertical:hover, QScrollBar::handle:horizontal:hover {
-    background: #a1a1aa;
-}
-
-QScrollBar::add-line, QScrollBar::sub-line,
-QScrollBar::add-page, QScrollBar::sub-page {
-    background: none;
-    border: none;
-}
+QTableCornerButton::section {{ background-color: #fafafa; border: none; }}
+{_LIGHT_SCROLL}
 """

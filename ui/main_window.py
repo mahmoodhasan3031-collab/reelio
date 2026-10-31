@@ -9,6 +9,7 @@ os.environ["PATH"] = (
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QFrame,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -43,21 +44,62 @@ class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Reelio — Download Manager")
-        self.setMinimumSize(900, 600)
+        self.setMinimumSize(980, 640)
+        self.resize(1120, 700)
 
         central = QWidget()
-        layout = QVBoxLayout(central)
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        # ---- Sidebar -------------------------------------------------
+        self.sidebar = QFrame()
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setFixedWidth(200)
+        side = QVBoxLayout(self.sidebar)
+        side.setContentsMargins(12, 18, 12, 14)
+        side.setSpacing(4)
+
+        brand = QLabel("🎬  Reelio")
+        brand.setObjectName("brand")
+        side.addWidget(brand)
+        side.addSpacing(14)
+
+        self.btn_nav_downloads = QPushButton("⬇  Downloads")
+        self.btn_nav_downloads.setObjectName("navBtn")
+        self.btn_nav_downloads.setCheckable(True)
+        self.btn_nav_downloads.setChecked(True)
+        self.btn_nav_downloads.setCursor(Qt.PointingHandCursor)
+        side.addWidget(self.btn_nav_downloads)
+
+        self.btn_settings = QPushButton("⚙  Settings")
+        self.btn_settings.setObjectName("navBtn")
+        self.btn_settings.setCheckable(True)
+        self.btn_settings.setCursor(Qt.PointingHandCursor)
+        side.addWidget(self.btn_settings)
+
+        side.addStretch(1)
+        version = QLabel("v1.0.0")
+        version.setObjectName("version")
+        side.addWidget(version)
+
+        root.addWidget(self.sidebar)
+
+        # ---- Main content --------------------------------------------
+        content = QFrame()
+        content.setObjectName("contentCard")
+        layout = QVBoxLayout(content)
+        layout.setContentsMargins(20, 20, 20, 14)
+        layout.setSpacing(12)
 
         top = QHBoxLayout()
         self.url_input = QLineEdit()
         self.url_input.setPlaceholderText("Paste URL here")
         self.btn_add = QPushButton("Add")
         self.btn_download = QPushButton("Download")
-        self.btn_settings = QPushButton("Settings")
         top.addWidget(self.url_input, 1)
         top.addWidget(self.btn_add)
         top.addWidget(self.btn_download)
-        top.addWidget(self.btn_settings)
         layout.addLayout(top)
 
         self.table = QTableWidget(0, 4)
@@ -67,11 +109,13 @@ class MainWindow(QMainWindow):
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
-        layout.addWidget(self.table)
+        layout.addWidget(self.table, 1)
 
         self.status_label = QLabel("Ready")
+        self.status_label.setObjectName("statusLabel")
         layout.addWidget(self.status_label)
 
+        root.addWidget(content, 1)
         self.setCentralWidget(central)
 
         self.config = load_config()
@@ -87,7 +131,19 @@ class MainWindow(QMainWindow):
 
         self.btn_add.clicked.connect(self.on_add_clicked)
         self.btn_download.clicked.connect(self.on_add_clicked)
-        self.btn_settings.clicked.connect(self.on_settings_clicked)
+        self.btn_settings.clicked.connect(self.on_nav_settings)
+        self.btn_nav_downloads.clicked.connect(self.btn_nav_downloads.setChecked)
+
+    # ---- navigation -------------------------------------------------
+
+    def on_nav_settings(self):
+        # The Settings nav button opens the dialog; "Downloads" stays
+        # the active view since it is the only one so far.
+        self.btn_settings.setChecked(False)
+        self.btn_nav_downloads.setChecked(True)
+        self.on_settings_clicked()
+
+    # ---- jobs --------------------------------------------------------
 
     def add_job(self, url: str, status: str = "pending"):
         row = self.table.rowCount()
@@ -160,6 +216,8 @@ class MainWindow(QMainWindow):
             self.setStyleSheet(LIGHT_QSS)
         else:
             self.setStyleSheet("")
+
+    # ---- progress ----------------------------------------------------
 
     def _on_progress(self, jid, done, total):
         # Runs on the download thread — no widget access here.
