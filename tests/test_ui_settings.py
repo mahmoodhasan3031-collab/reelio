@@ -62,8 +62,9 @@ def _job(q, jid):
 
 
 def _find_button(widget, text):
+    # Buttons may be icon-only with the action name as their tooltip.
     for b in widget.findChildren(QPushButton):
-        if b.text() == text:
+        if b.text() == text or b.toolTip() == text:
             return b
     return None
 

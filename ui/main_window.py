@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.queue import Queue
+from ui.custom_widgets import JobCard, SpeedProgressBar, SpeedSparkline
 from ui.settings_dialog import SettingsDialog, load_config
 from ui.themes import DARK_QSS, LIGHT_QSS
 
@@ -103,13 +104,24 @@ class MainWindow(QMainWindow):
         layout.addLayout(top)
 
         self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["URL", "Status", "Progress", "Actions"])
+        self.table.setHorizontalHeaderLabels(["File Name", "Status", "Progress", "Actions"])
+        self.table.setShowGrid(False)
+        self.table.verticalHeader().setVisible(False)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         layout.addWidget(self.table, 1)
+
+        bottom = QHBoxLayout()
+        self.sparkline = SpeedSparkline()
+        self.total_speed_label = QLabel("Total Speed: 0.0 MB/s")
+        self.total_speed_label.setObjectName("totalSpeed")
+        bottom.addWidget(self.sparkline)
+        bottom.addWidget(self.total_speed_label)
+        bottom.addStretch(1)
+        layout.addLayout(bottom)
 
         self.status_label = QLabel("Ready")
         self.status_label.setObjectName("statusLabel")
@@ -148,10 +160,6 @@ class MainWindow(QMainWindow):
     def add_job(self, url: str, status: str = "pending"):
         row = self.table.rowCount()
         self.table.insertRow(row)
-        url_item = QTableWidgetItem(url)
-        self.table.setItem(row, 0, url_item)
-        self.table.setItem(row, 1, QTableWidgetItem(status))
-        self.table.setItem(row, 2, QTableWidgetItem("0%"))
 
         if url.lower().endswith(ENGINE_A_EXTENSIONS):
             dest = os.path.join(
@@ -160,8 +168,19 @@ class MainWindow(QMainWindow):
         else:
             dest = "media_download.mp4"
         jid = self.queue.add(url, dest)
+
+        url_item = QTableWidgetItem(url)
         url_item.setData(Qt.UserRole, jid)
+        self.table.setItem(row, 0, url_item)
+        self.table.setItem(row, 1, QTableWidgetItem(status))
+        self.table.setItem(row, 2, QTableWidgetItem("0%"))
+
+        name = os.path.basename(dest) or url
+        self.table.setCellWidget(row, 0, JobCard(url, name))
+        self.table.setCellWidget(row, 2, SpeedProgressBar())
         self._add_action_buttons(row, jid)
+        self.table.setRowHeight(row, 58)
+
         self.queue.start(jid, self._on_progress)
         return row
 
@@ -170,14 +189,17 @@ class MainWindow(QMainWindow):
         lay = QHBoxLayout(panel)
         lay.setContentsMargins(2, 0, 2, 0)
         lay.setSpacing(2)
-        pause_btn = QPushButton("Pause")
-        resume_btn = QPushButton("Resume")
-        cancel_btn = QPushButton("Cancel")
-        pause_btn.clicked.connect(lambda: self.queue.pause(jid))
-        resume_btn.clicked.connect(lambda: self.queue.resume(jid))
-        cancel_btn.clicked.connect(lambda: self.queue.cancel(jid))
-        for b in (pause_btn, resume_btn, cancel_btn):
-            lay.addWidget(b)
+        for symbol, tooltip, handler in (
+            ("⏸", "Pause", self.queue.pause),
+            ("▶", "Resume", self.queue.resume),
+            ("✖", "Cancel", self.queue.cancel),
+        ):
+            btn = QPushButton(symbol)
+            btn.setObjectName("iconBtn")
+            btn.setToolTip(tooltip)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _, h=handler, j=jid: h(j))
+            lay.addWidget(btn)
         self.table.setCellWidget(row, 3, panel)
 
     def update_job(self, row: int, status: str = None, progress: int = None):
@@ -185,6 +207,9 @@ class MainWindow(QMainWindow):
             self.table.item(row, 1).setText(status)
         if progress is not None:
             self.table.item(row, 2).setText(f"{progress}%")
+            bar = self.table.cellWidget(row, 2)
+            if isinstance(bar, SpeedProgressBar):
+                bar.set_progress(progress)
 
     def on_add_clicked(self):
         url = self.url_input.text().strip()
@@ -226,6 +251,7 @@ class MainWindow(QMainWindow):
 
     def _refresh_table(self):
         jobs = {j["id"]: j for j in self.queue.list_jobs()}
+        total_bps = 0.0
         for row in range(self.table.rowCount()):
             item = self.table.item(row, 0)
             if item is None:
@@ -246,3 +272,11 @@ class MainWindow(QMainWindow):
             else:
                 pct = 0
             self.table.item(row, 2).setText(f"{pct}%")
+            speed = j.get("speed", 0.0) or 0.0
+            if j["status"] == "running":
+                total_bps += speed
+            bar = self.table.cellWidget(row, 2)
+            if isinstance(bar, SpeedProgressBar):
+                bar.set_progress(pct, speed)
+        self.total_speed_label.setText(f"Total Speed: {total_bps / 1048576:.1f} MB/s")
+        self.sparkline.add_sample(total_bps)

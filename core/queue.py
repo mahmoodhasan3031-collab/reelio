@@ -81,6 +81,9 @@ class Queue:
                 "done": done or 0,
                 "total": total or 0,
                 "error": error,
+                "speed": 0.0,
+                "last_done": 0,
+                "last_ts": None,
             }
             if new_status != status:
                 self._save(jid, status=new_status)
@@ -114,24 +117,34 @@ class Queue:
                 "done": 0,
                 "total": 0,
                 "error": None,
+                "speed": 0.0,
+                "last_done": 0,
+                "last_ts": None,
             }
         return jid
 
     def list_jobs(self):
+        now = time.time()
         with self._lock:
-            snapshot = [
-                {
-                    "id": jid,
-                    "url": j["url"],
-                    "dest": j["dest"],
-                    "status": j["status"],
-                    "threads": j["threads"],
-                    "done": j.get("done", 0),
-                    "total": j.get("total", 0),
-                    "error": j.get("error"),
-                }
-                for jid, j in self._jobs.items()
-            ]
+            snapshot = []
+            for jid, j in self._jobs.items():
+                speed = j.get("speed", 0.0)
+                # Stale or non-running jobs report zero speed.
+                if j["status"] != "running" or now - (j.get("last_ts") or 0) > 2.0:
+                    speed = 0.0
+                snapshot.append(
+                    {
+                        "id": jid,
+                        "url": j["url"],
+                        "dest": j["dest"],
+                        "status": j["status"],
+                        "threads": j["threads"],
+                        "done": j.get("done", 0),
+                        "total": j.get("total", 0),
+                        "error": j.get("error"),
+                        "speed": round(speed, 1),
+                    }
+                )
         return snapshot
 
     def start(self, jid: str, progress_cb=None):
@@ -146,6 +159,16 @@ class Queue:
         self._save(jid, status="running", error=None)
 
         def progress(done, total):
+            now = time.time()
+            prev_ts = info.get("last_ts")
+            if prev_ts:
+                dt = now - prev_ts
+                if dt >= 0.02:
+                    inst = max(0.0, (done - info.get("last_done", 0)) / dt)
+                    # Exponential smoothing keeps the displayed speed stable.
+                    info["speed"] = inst * 0.4 + (info.get("speed") or 0.0) * 0.6
+            info["last_done"] = done
+            info["last_ts"] = now
             info["done"] = done
             info["total"] = total
             self._save(jid, done=done, total=total)
@@ -171,6 +194,8 @@ class Queue:
                         info["error"] = str(e)
                         self._save(jid, status="failed", error=str(e))
                 finally:
+                    info["speed"] = 0.0
+                    info["last_ts"] = None
                     with self._lock:
                         self._workers.pop(jid, None)
         else:
@@ -191,6 +216,8 @@ class Queue:
                     info["error"] = str(e)
                     self._save(jid, status="failed", error=str(e))
                 finally:
+                    info["speed"] = 0.0
+                    info["last_ts"] = None
                     with self._lock:
                         self._workers.pop(jid, None)
 

@@ -114,11 +114,51 @@ QPushButton:default {{ border: 1px solid #3b82f6; }}
 QTableWidget {{
     background-color: #0c0c0f;
     color: #fafafa;
-    gridline-color: #1c1c21;
+    gridline-color: transparent;
     border: 1px solid #27272a;
     border-radius: 10px;
     selection-background-color: #1d4ed8;
     selection-color: #fafafa;
+}}
+
+QTableWidget::item {{
+    border: none;
+    padding: 4px;
+}}
+
+#fileName {{
+    background: transparent;
+    color: #fafafa;
+    font-weight: 700;
+}}
+
+#fileUrl {{
+    background: transparent;
+    color: #52525b;
+    font-size: 11px;
+}}
+
+#totalSpeed {{
+    color: #a1a1aa;
+    font-weight: 600;
+}}
+
+QPushButton#iconBtn {{
+    background-color: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 14px;
+    color: #a1a1aa;
+}}
+
+QPushButton#iconBtn:hover {{
+    background-color: rgba(255, 255, 255, 0.08);
+    color: #fafafa;
+}}
+
+QPushButton#iconBtn:pressed {{
+    background-color: rgba(255, 255, 255, 0.14);
 }}
 
 QHeaderView::section {{
@@ -218,11 +258,51 @@ QPushButton:default {{ border: 1px solid #3b82f6; }}
 QTableWidget {{
     background-color: #ffffff;
     color: #18181b;
-    gridline-color: #ececee;
+    gridline-color: transparent;
     border: 1px solid #e4e4e7;
     border-radius: 10px;
     selection-background-color: #dbeafe;
     selection-color: #18181b;
+}}
+
+QTableWidget::item {{
+    border: none;
+    padding: 4px;
+}}
+
+#fileName {{
+    background: transparent;
+    color: #18181b;
+    font-weight: 700;
+}}
+
+#fileUrl {{
+    background: transparent;
+    color: #a1a1aa;
+    font-size: 11px;
+}}
+
+#totalSpeed {{
+    color: #71717a;
+    font-weight: 600;
+}}
+
+QPushButton#iconBtn {{
+    background-color: transparent;
+    border: none;
+    border-radius: 6px;
+    padding: 4px 9px;
+    font-size: 14px;
+    color: #71717a;
+}}
+
+QPushButton#iconBtn:hover {{
+    background-color: rgba(0, 0, 0, 0.06);
+    color: #18181b;
+}}
+
+QPushButton#iconBtn:pressed {{
+    background-color: rgba(0, 0, 0, 0.12);
 }}
 
 QHeaderView::section {{
