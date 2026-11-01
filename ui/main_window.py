@@ -9,6 +9,7 @@ os.environ["PATH"] = (
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QDialog,
     QFrame,
     QHBoxLayout,
     QHeaderView,
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTextEdit,
     QTreeWidget,
     QTreeWidgetItem,
     QVBoxLayout,
@@ -222,9 +224,11 @@ class MainWindow(QMainWindow):
         self.url_input = QLineEdit()
         self.url_input.setPlaceholderText("Paste URL here")
         self.btn_add = QPushButton("Add")
+        self.btn_batch = QPushButton("Batch")
         self.btn_download = QPushButton("Download")
         top.addWidget(self.url_input, 1)
         top.addWidget(self.btn_add)
+        top.addWidget(self.btn_batch)
         top.addWidget(self.btn_download)
         layout.addLayout(top)
 
@@ -256,6 +260,7 @@ class MainWindow(QMainWindow):
         layout.addWidget(self.status_label)
 
         self.btn_add.clicked.connect(self.on_add_clicked)
+        self.btn_batch.clicked.connect(self.on_batch_clicked)
         self.btn_download.clicked.connect(self.on_add_clicked)
         self.table.cellDoubleClicked.connect(self._open_job_details)
         return content
@@ -337,6 +342,38 @@ class MainWindow(QMainWindow):
             return
         self.add_job(url)
         self.url_input.clear()
+
+    def on_batch_clicked(self):
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Batch Download")
+        dlg.setMinimumWidth(540)
+        lay = QVBoxLayout(dlg)
+        edit = QTextEdit()
+        edit.setPlaceholderText("Paste multiple URLs here, one per line...")
+        edit.setMinimumHeight(200)
+        lay.addWidget(edit)
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        btn_add_all = QPushButton("Add All")
+        btn_add_all.setDefault(True)
+        btn_cancel = QPushButton("Cancel")
+        btn_add_all.clicked.connect(dlg.accept)
+        btn_cancel.clicked.connect(dlg.reject)
+        buttons.addWidget(btn_add_all)
+        buttons.addWidget(btn_cancel)
+        lay.addLayout(buttons)
+
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._add_batch_urls(edit.toPlainText())
+
+    def _add_batch_urls(self, text: str) -> int:
+        urls = [line.strip() for line in text.splitlines() if line.strip()]
+        for url in urls:
+            self.add_job(url)
+        if urls:
+            self.status_label.setText(f"Batch: added {len(urls)} job(s)")
+        return len(urls)
 
     def on_settings_clicked(self):
         dlg = SettingsDialog(self.config, self)

@@ -180,6 +180,16 @@ QPushButton:hover {{ background-color: {hover}; }}
 QPushButton:pressed {{ background-color: {pressed}; }}
 QPushButton:default {{ border: 1px solid #3b82f6; }}
 
+QTextEdit {{
+    background-color: {input_bg};
+    color: {text};
+    border: 1px solid {border};
+    border-radius: 8px;
+    padding: 8px;
+    selection-background-color: {sel_bg};
+    selection-color: {sel_text};
+}}
+
 QCheckBox {{ background: transparent; spacing: 8px; }}
 QCheckBox::indicator {{
     width: 16px; height: 16px;
