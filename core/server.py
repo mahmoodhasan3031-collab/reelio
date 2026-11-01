@@ -1,0 +1,72 @@
+"""Tiny local HTTP server the Reelio browser extension talks to.
+
+Listens on 127.0.0.1:<port> on a daemon thread. A GET to /add?url=<url>
+invokes the registered callback with the URL; /ping answers "ok" so the
+extension (or curl) can check the app is running.
+"""
+
+import threading
+import urllib.parse
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class LocalServer:
+    def __init__(self, on_url, host: str = "127.0.0.1", port: int = 8765):
+        self.on_url = on_url
+        self.host = host
+        self.port = port
+        self._server = None
+        self._thread = None
+
+    def start(self):
+        """Bind and serve. Raises OSError if the port is taken."""
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def _reply(self, code: int, text: str):
+                body = text.encode("utf-8")
+                self.send_response(code)
+                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_GET(self):
+                parsed = urllib.parse.urlparse(self.path)
+                if parsed.path == "/ping":
+                    self._reply(200, "ok")
+                    return
+                if parsed.path == "/add":
+                    query = urllib.parse.parse_qs(parsed.query)
+                    url = (query.get("url") or [""])[0].strip()
+                    if not url:
+                        self._reply(400, "missing url")
+                        return
+                    try:
+                        outer.on_url(url)
+                    except Exception as e:  # never leak a 500-less failure
+                        self._reply(500, f"error: {e}")
+                        return
+                    self._reply(200, "queued")
+                    return
+                self._reply(404, "not found")
+
+        self._server = ThreadingHTTPServer((self.host, self.port), Handler)
+        self._thread = threading.Thread(
+            target=self._server.serve_forever,
+            name="reelio-local-server",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self):
+        if self._server is not None:
+            self._server.shutdown()
+            self._server.server_close()
+            self._server = None
+        if self._thread is not None:
+            self._thread.join(timeout=2)
+            self._thread = None

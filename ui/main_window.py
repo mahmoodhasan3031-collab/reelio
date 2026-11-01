@@ -7,7 +7,7 @@ os.environ["PATH"] = (
     + str(Path(__file__).resolve().parent.parent / "tools" / "bin")
 )
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.queue import Queue
+from core.server import LocalServer
 from ui.custom_widgets import (
     DownloadDialog,
     JobCard,
@@ -74,6 +75,10 @@ GROUP_FILTERS = ["Batch", "Playlist", "Torrent", "Site Grabber"]
 
 
 class MainWindow(QMainWindow):
+    # Emitted from the local HTTP server thread; add_job runs on the GUI
+    # thread via Qt's queued connection.
+    url_received = Signal(str)
+
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Reelio — Download Manager")
@@ -108,6 +113,21 @@ class MainWindow(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh_table)
         self.timer.start(1000)  # 1 second refresh
+
+        # Local HTTP server for the browser extension.
+        self.url_received.connect(self.add_job)
+        self.server = None
+        try:
+            self.server = LocalServer(self.url_received.emit)
+            self.server.start()
+        except OSError as e:
+            self.server = None
+            self.status_label.setText(f"Local server unavailable ({e})")
+
+    def closeEvent(self, event):
+        if self.server is not None:
+            self.server.stop()
+        super().closeEvent(event)
 
     # ---- UI construction ---------------------------------------------
 
