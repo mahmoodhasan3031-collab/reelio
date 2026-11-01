@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from core.queue import human_size
+from ui.languages import ENGLISH
 
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".wmv")
 PICTURE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg")
@@ -131,13 +132,17 @@ class StatusBadge(QLabel):
 
 
 class DownloadDialog(QDialog):
-    """Advanced per-download dialog: status, speed limiter, completion options."""
+    """Advanced per-download dialog: status, speed limiter, completion options.
 
-    def __init__(self, job: dict, queue=None, parent=None):
+    lang_dict: one of the ui.languages dictionaries (defaults to English).
+    """
+
+    def __init__(self, job: dict, queue=None, parent=None, lang_dict=None):
         super().__init__(parent)
         self.queue = queue
         self.jid = job.get("id")
         self._job = job
+        self.lang = dict(lang_dict or ENGLISH)
         name = job.get("name") or job.get("dest") or job.get("url", "Download")
         self.setWindowTitle(str(name))
         self.setMinimumWidth(580)
@@ -160,12 +165,12 @@ class DownloadDialog(QDialog):
         self.lbl_rate = QLabel()
         self.lbl_time = QLabel()
         self.lbl_resume = QLabel()
-        form.addRow("Status:", self.lbl_status)
-        form.addRow("File size:", self.lbl_size)
-        form.addRow("Downloaded:", self.lbl_downloaded)
-        form.addRow("Transfer rate:", self.lbl_rate)
-        form.addRow("Time left:", self.lbl_time)
-        form.addRow("Resume capability:", self.lbl_resume)
+        form.addRow(self.t("lbl_status"), self.lbl_status)
+        form.addRow(self.t("lbl_size"), self.lbl_size)
+        form.addRow(self.t("lbl_downloaded"), self.lbl_downloaded)
+        form.addRow(self.t("lbl_rate"), self.lbl_rate)
+        form.addRow(self.t("lbl_time"), self.lbl_time)
+        form.addRow(self.t("lbl_resume"), self.lbl_resume)
         sv.addLayout(form)
         self.details = QPlainTextEdit()
         self.details.setObjectName("detailsBox")
@@ -174,12 +179,12 @@ class DownloadDialog(QDialog):
         self.details.hide()
         sv.addWidget(self.details)
         buttons = QHBoxLayout()
-        self.btn_details = QPushButton("Show details >>")
+        self.btn_details = QPushButton(self.t("dlg_show_details"))
         self.btn_details.setObjectName("toolBtn")
         self.btn_details.clicked.connect(self._toggle_details)
-        self.btn_pause = QPushButton("⏸ Pause")
-        self.btn_cancel = QPushButton("✖ Cancel")
-        self.btn_close = QPushButton("Close")
+        self.btn_pause = QPushButton(self.t("dlg_pause"))
+        self.btn_cancel = QPushButton(self.t("dlg_cancel"))
+        self.btn_close = QPushButton(self.t("dlg_close"))
         self.btn_pause.clicked.connect(self._pause)
         self.btn_cancel.clicked.connect(self._cancel)
         self.btn_close.clicked.connect(self.accept)
@@ -189,14 +194,14 @@ class DownloadDialog(QDialog):
         buttons.addWidget(self.btn_cancel)
         buttons.addWidget(self.btn_close)
         sv.addLayout(buttons)
-        tabs.addTab(status_tab, "Download status")
+        tabs.addTab(status_tab, self.t("tab_status"))
 
         # ---- Speed Limiter tab ----
         limiter_tab = QWidget()
         lv = QVBoxLayout(limiter_tab)
-        self.limit_check = QCheckBox("Enable speed limit for this download")
+        self.limit_check = QCheckBox(self.t("dlg_limit_enable"))
         row = QHBoxLayout()
-        row.addWidget(QLabel("Limit to"))
+        row.addWidget(QLabel(self.t("dlg_limit_to")))
         self.limit_spin = QSpinBox()
         self.limit_spin.setRange(1, 999999)
         self.limit_spin.setValue(512)
@@ -205,32 +210,37 @@ class DownloadDialog(QDialog):
         row.addStretch(1)
         lv.addWidget(self.limit_check)
         lv.addLayout(row)
-        note = QLabel("Note: limiting is not applied yet — placeholder UI.")
+        note = QLabel(self.t("dlg_limit_note"))
         note.setObjectName("fileUrl")
         lv.addWidget(note)
         lv.addStretch(1)
-        tabs.addTab(limiter_tab, "Speed Limiter")
+        tabs.addTab(limiter_tab, self.t("tab_limiter"))
 
         # ---- Options on completion tab ----
         opts_tab = QWidget()
         ov = QVBoxLayout(opts_tab)
-        self.opt_open_file = QCheckBox("Open the downloaded file")
-        self.opt_open_folder = QCheckBox("Open the download folder")
-        self.opt_close_app = QCheckBox("Close Reelio when finished")
-        self.opt_shutdown = QCheckBox("Shut down the PC when finished")
+        self.opt_open_file = QCheckBox(self.t("dlg_opt_open_file"))
+        self.opt_open_folder = QCheckBox(self.t("dlg_opt_open_folder"))
+        self.opt_close_app = QCheckBox(self.t("dlg_opt_close_app"))
+        self.opt_shutdown = QCheckBox(self.t("dlg_opt_shutdown"))
         for c in (self.opt_open_file, self.opt_open_folder, self.opt_close_app, self.opt_shutdown):
             ov.addWidget(c)
         ov.addStretch(1)
-        tabs.addTab(opts_tab, "Options on completion")
+        tabs.addTab(opts_tab, self.t("tab_completion"))
 
         self.update_from_job(job)
+
+    def t(self, key: str) -> str:
+        return self.lang.get(key) or ENGLISH.get(key) or key
 
     # ---- behavior ----
 
     def _toggle_details(self):
         visible = not self.details.isVisible()
         self.details.setVisible(visible)
-        self.btn_details.setText("Hide details <<" if visible else "Show details >>")
+        self.btn_details.setText(
+            self.t("dlg_hide_details") if visible else self.t("dlg_show_details")
+        )
 
     def _pause(self):
         if self.queue:
@@ -265,7 +275,7 @@ class DownloadDialog(QDialog):
         self.lbl_time.setText(job.get("time_left") or "—")
         engine = job.get("engine")
         self.lbl_resume.setText(
-            "Yes" if engine in (None, "A", "B") else "Unknown"
+            self.t("dlg_yes") if engine in (None, "A", "B") else self.t("dlg_unknown")
         )
         running = job.get("status") in ("running", "paused")
         self.btn_pause.setEnabled(running)
@@ -273,10 +283,11 @@ class DownloadDialog(QDialog):
         self.details.setPlainText(
             "\n".join(
                 [
-                    f"URL: {job.get('url', '')}",
-                    f"Destination: {job.get('dest', '')}",
-                    f"Engine: {engine or 'A'}  |  Threads: {job.get('threads', '-')}",
-                    f"Job ID: {self.jid}",
+                    f"{self.t('details_url')} {job.get('url', '')}",
+                    f"{self.t('details_dest')} {job.get('dest', '')}",
+                    f"{self.t('details_engine')} {engine or 'A'}  |  "
+                    f"Threads: {job.get('threads', '-')}",
+                    f"{self.t('details_job')} {self.jid}",
                 ]
             )
         )

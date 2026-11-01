@@ -547,7 +547,7 @@ class MainWindow(QMainWindow):
         job = next((j for j in self.queue.list_jobs() if j["id"] == jid), None)
         if not job:
             return
-        dlg = DownloadDialog(job, self.queue, self)
+        dlg = DownloadDialog(job, self.queue, self, lang_dict=self.lang)
         dlg.exec()
 
     # ---- settings / theme ------------------------------------------------
