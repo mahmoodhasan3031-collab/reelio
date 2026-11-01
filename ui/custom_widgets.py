@@ -94,6 +94,11 @@ class JobCard(QWidget):
         self.name_label.setObjectName("fileName")
         self.url_label = ElidedLabel(url)
         self.url_label.setObjectName("fileUrl")
+        # Tooltips don't inherit to child widgets — set them explicitly so
+        # hovering anywhere on the card reveals the full URL (and name).
+        self.icon_label.setToolTip(url)
+        self.name_label.setToolTip(name)
+        self.url_label.setToolTip(url)
         name_row.addWidget(self.icon_label)
         name_row.addWidget(self.name_label, 1)
         lay.addLayout(name_row)
@@ -328,12 +333,13 @@ class SpeedProgressBar(QWidget):
             p.restore()
 
         font = QFont(self.font())
-        font.setPointSizeF(8.5)
+        font.setPixelSize(10)
         font.setBold(True)
         p.setFont(font)
         p.setPen(QPen(QColor("#fafafa")))
         text = f"{self._pct}%  |  {self.speed_mb_s():.1f} MB/s"
-        p.drawText(capsule, Qt.AlignCenter, text)
+        text_rect = capsule.adjusted(8, 0, -8, 0)
+        p.drawText(text_rect, Qt.AlignVCenter | Qt.AlignHCenter, text)
 
 
 class SpeedSparkline(QWidget):

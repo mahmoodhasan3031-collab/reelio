@@ -131,7 +131,7 @@ QPushButton#iconBtn {{
     background-color: transparent;
     border: none;
     border-radius: 6px;
-    padding: 4px 9px;
+    padding: 0;
     font-size: 14px;
     color: {muted};
 }}

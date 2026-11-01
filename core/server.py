@@ -5,9 +5,26 @@ invokes the registered callback with the URL; /ping answers "ok" so the
 extension (or curl) can check the app is running.
 """
 
+import socket
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class _ExclusiveServer(ThreadingHTTPServer):
+    """HTTPServer with exclusive port ownership.
+
+    BaseHTTPRequestHandler servers set SO_REUSEADDR, which on Windows lets a
+    second socket silently bind the SAME listening port — connections then
+    land on either process unpredictably. Exclusive binding makes the second
+    bind fail loudly instead.
+    """
+
+    allow_reuse_address = False
+
+    def server_bind(self):
+        self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+        super().server_bind()
 
 
 class LocalServer:
@@ -54,7 +71,7 @@ class LocalServer:
                     return
                 self._reply(404, "not found")
 
-        self._server = ThreadingHTTPServer((self.host, self.port), Handler)
+        self._server = _ExclusiveServer((self.host, self.port), Handler)
         self._thread = threading.Thread(
             target=self._server.serve_forever,
             name="reelio-local-server",

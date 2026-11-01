@@ -262,7 +262,10 @@ class MainWindow(QMainWindow):
         self.table.verticalHeader().setVisible(False)
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
-        for col in (COL_STATUS, COL_PROGRESS, COL_SIZE, COL_RATE, COL_TIME, COL_ACTIONS):
+        header.setSectionResizeMode(COL_STATUS, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(COL_PROGRESS, QHeaderView.Fixed)
+        self.table.setColumnWidth(COL_PROGRESS, 200)
+        for col in (COL_SIZE, COL_RATE, COL_TIME, COL_ACTIONS):
             header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         layout.addWidget(self.table, 1)
 
@@ -309,6 +312,7 @@ class MainWindow(QMainWindow):
 
         url_item = QTableWidgetItem(url)
         url_item.setData(Qt.UserRole, jid)
+        url_item.setToolTip(url)
         self.table.setItem(row, COL_NAME, url_item)
         self.table.setItem(row, COL_STATUS, QTableWidgetItem(status))
         self.table.setItem(row, COL_PROGRESS, QTableWidgetItem("0%"))
@@ -349,6 +353,7 @@ class MainWindow(QMainWindow):
             btn.setObjectName("iconBtn")
             btn.setToolTip(tooltip)
             btn.setCursor(Qt.PointingHandCursor)
+            btn.setFixedSize(28, 28)
             btn.clicked.connect(lambda _, h=handler, j=jid: h(j))
             lay.addWidget(btn)
         self.table.setCellWidget(row, COL_ACTIONS, panel)
