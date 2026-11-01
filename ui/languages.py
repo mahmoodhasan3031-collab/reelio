@@ -55,6 +55,11 @@ ENGLISH = {
     "prompt_question": "Download as Video (MP4) or Audio (MP3)?",
     "download_video": "Video (MP4)",
     "download_audio": "Audio (MP3)",
+    # playlist expansion
+    "playlist_prompt": "Playlist detected with {n} videos. Add all to queue?",
+    "playlist_add_all": "Add all to queue",
+    "playlist_queued": "Playlist: queued {n} videos",
+    "playlist_error": "Could not read the playlist: {error}",
     # per-download details dialog
     "tab_status": "Download status",
     "tab_limiter": "Speed Limiter",
@@ -153,6 +158,11 @@ BENGALI = {
     "prompt_question": "ভিডিও (MP4) নাকি অডিও (MP3) হিসেবে ডাউনলোড করবেন?",
     "download_video": "ভিডিও (MP4)",
     "download_audio": "অডিও (MP3)",
+    # playlist expansion
+    "playlist_prompt": "প্লেলিস্ট শনাক্ত হয়েছে — {n}টি ভিডিও। সবগুলো সারিতে যোগ করবেন?",
+    "playlist_add_all": "সবগুলো সারিতে যোগ করুন",
+    "playlist_queued": "প্লেলিস্ট: {n}টি ভিডিও সারিতে যোগ হয়েছে",
+    "playlist_error": "প্লেলিস্ট পড়া যায়নি: {error}",
     # per-download details dialog
     "tab_status": "ডাউনলোড অবস্থা",
     "tab_limiter": "স্পিড লিমিটার",

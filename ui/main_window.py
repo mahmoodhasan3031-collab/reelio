@@ -27,6 +27,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from core.media import get_playlist_urls
 from core.queue import Queue
 from core.server import LocalServer
 from ui import languages
@@ -446,9 +447,46 @@ class MainWindow(QMainWindow):
         url = self.url_input.text().strip()
         if not url:
             return
+        if "list=" in url and self._add_playlist(url):
+            self.url_input.clear()
+            return
         is_audio = self._ask_audio_preference(url) if _is_youtube(url) else False
         self.add_job(url, is_audio=is_audio)
         self.url_input.clear()
+
+    def _add_playlist(self, url: str) -> bool:
+        """Expand a playlist URL into queued jobs. Returns True when handled.
+
+        False means the URL turned out to be a single video and should fall
+        through to the normal single-add path.
+        """
+        try:
+            urls = get_playlist_urls(url)
+        except Exception as e:
+            QMessageBox.critical(
+                self,
+                self.t("prompt_title"),
+                self.t("playlist_error").format(error=str(e)[:140]),
+            )
+            return True
+        if len(urls) <= 1:
+            return False  # not a (multi-video) playlist after all
+
+        box = QMessageBox(self)
+        box.setWindowTitle(self.t("prompt_title"))
+        box.setText(self.t("playlist_prompt").format(n=len(urls)))
+        yes_btn = box.addButton(self.t("playlist_add_all"), QMessageBox.YesRole)
+        box.addButton(self.t("cancel"), QMessageBox.NoRole)
+        box.setDefaultButton(yes_btn)
+        box.exec()
+        if box.clickedButton() is not yes_btn:
+            return True  # user declined — add nothing
+
+        for video_url in urls:
+            self.queue_job(video_url)
+        self.queue.start_all()
+        self.status_label.setText(self.t("playlist_queued").format(n=len(urls)))
+        return True
 
     def _ask_audio_preference(self, url: str) -> bool:
         """Ask Video (MP4) vs Audio (MP3) for YouTube URLs. Returns is_audio."""

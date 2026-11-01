@@ -5,6 +5,34 @@ import yt_dlp
 from pathlib import Path
 
 
+def get_playlist_urls(url: str) -> list:
+    """Expand a YouTube playlist URL into individual video URLs.
+
+    Uses extract_flat="in_playlist" so only the playlist skeleton is fetched
+    (fast — no per-video extraction). Returns [url] unchanged for single
+    videos. Raises yt_dlp.utils.DownloadError on network/format problems.
+    """
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "extract_flat": "in_playlist",
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+
+    entries = info.get("entries") or []
+    urls = []
+    for entry in entries:
+        u = entry.get("url") or entry.get("webpage_url")
+        if not u:
+            continue
+        if not str(u).startswith("http"):
+            u = f"https://www.youtube.com/watch?v={u}"
+        urls.append(u)
+    return urls or [url]
+
+
 def get_formats(url: str) -> dict:
     opts = {"quiet": True, "no_warnings": True, "skip_download": True}
     with yt_dlp.YoutubeDL(opts) as ydl:

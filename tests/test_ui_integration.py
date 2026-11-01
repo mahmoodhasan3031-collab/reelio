@@ -68,6 +68,11 @@ def main():
         app = QApplication.instance() or QApplication(sys.argv)
         window = MainWindow()
         try:
+            # Force a hermetic download folder: the user's real config may
+            # point download_folder anywhere, but this test must only ever
+            # touch tmpdir.
+            window.download_folder = tmpdir
+            window.queue.out_dir = tmpdir
             window.add_job(f"http://127.0.0.1:{port}/test.bin")
             assert window.table.rowCount() == 1, window.table.rowCount()
             assert window.table.item(0, 1).text() == "pending"
