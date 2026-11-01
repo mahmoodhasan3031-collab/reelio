@@ -6,7 +6,48 @@ SpeedProgressBar draws its own rounded capsule with a neon gradient fill
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
-from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QDialog,
+    QFormLayout,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QSpinBox,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from core.queue import human_size
+
+VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".wmv")
+PICTURE_EXTS = (".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".svg")
+MUSIC_EXTS = (".mp3", ".m4a", ".flac", ".wav", ".ogg", ".aac")
+PROGRAM_EXTS = (".exe", ".msi", ".apk", ".bat", ".appx")
+COMPRESSED_EXTS = (".zip", ".rar", ".7z", ".tar", ".gz", ".iso", ".bz2")
+
+
+def category_for(filename: str):
+    """Map a file name to (emoji icon, lowercase category label)."""
+    name = (filename or "").lower()
+    for ext in VIDEO_EXTS:
+        if name.endswith(ext):
+            return "🎬", "video"
+    for ext in PICTURE_EXTS:
+        if name.endswith(ext):
+            return "🖼", "pictures"
+    for ext in MUSIC_EXTS:
+        if name.endswith(ext):
+            return "🎵", "music"
+    for ext in PROGRAM_EXTS:
+        if name.endswith(ext):
+            return "💽", "programs"
+    for ext in COMPRESSED_EXTS:
+        if name.endswith(ext):
+            return "🗜", "compressed"
+    return "📄", "other"
 
 
 class ElidedLabel(QLabel):
@@ -35,21 +76,205 @@ class ElidedLabel(QLabel):
 
 
 class JobCard(QWidget):
-    """First-column card: bold file name with the URL as muted subtext."""
+    """First-column card: category icon, bold file name, URL as muted subtext."""
 
-    def __init__(self, url: str, name: str, parent=None):
+    def __init__(self, url: str, name: str, icon: str = "📄", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground, False)
         self.setToolTip(url)
         lay = QVBoxLayout(self)
         lay.setContentsMargins(4, 2, 4, 2)
         lay.setSpacing(1)
+        name_row = QHBoxLayout()
+        name_row.setContentsMargins(0, 0, 0, 0)
+        name_row.setSpacing(6)
+        self.icon_label = QLabel(icon)
+        self.icon_label.setObjectName("fileIcon")
         self.name_label = QLabel(name)
         self.name_label.setObjectName("fileName")
         self.url_label = ElidedLabel(url)
         self.url_label.setObjectName("fileUrl")
-        lay.addWidget(self.name_label)
+        name_row.addWidget(self.icon_label)
+        name_row.addWidget(self.name_label, 1)
+        lay.addLayout(name_row)
         lay.addWidget(self.url_label)
+
+
+STATUS_DISPLAY = {
+    "done": ("✔ Finished", "#22c55e"),
+    "running": ("⬇ Downloading", "#3b82f6"),
+    "paused": ("⏸ Paused", "#f59e0b"),
+    "pending": ("🕘 In Queue", "#a1a1aa"),
+    "failed": ("✖ Failed", "#ef4444"),
+    "cancelled": ("⊘ Cancelled", "#71717a"),
+}
+
+
+class StatusBadge(QLabel):
+    """Colored status chip: '✔ Finished', '⬇ Downloading', etc."""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self.set_status("pending")
+
+    def set_status(self, raw: str):
+        text, color = STATUS_DISPLAY.get(raw, (raw, "#a1a1aa"))
+        self.setText(text)
+        self.setStyleSheet(
+            f"color: {color}; background: transparent; font-weight: 600;"
+        )
+
+
+class DownloadDialog(QDialog):
+    """Advanced per-download dialog: status, speed limiter, completion options."""
+
+    def __init__(self, job: dict, queue=None, parent=None):
+        super().__init__(parent)
+        self.queue = queue
+        self.jid = job.get("id")
+        self._job = job
+        name = job.get("name") or job.get("dest") or job.get("url", "Download")
+        self.setWindowTitle(str(name))
+        self.setMinimumWidth(580)
+
+        lay = QVBoxLayout(self)
+        tabs = QTabWidget()
+        lay.addWidget(tabs, 1)
+
+        # ---- Download status tab ----
+        status_tab = QWidget()
+        sv = QVBoxLayout(status_tab)
+        sv.setSpacing(10)
+        self.bar = SpeedProgressBar()
+        sv.addWidget(self.bar)
+        form = QFormLayout()
+        form.setSpacing(6)
+        self.lbl_status = QLabel()
+        self.lbl_size = QLabel()
+        self.lbl_downloaded = QLabel()
+        self.lbl_rate = QLabel()
+        self.lbl_time = QLabel()
+        self.lbl_resume = QLabel()
+        form.addRow("Status:", self.lbl_status)
+        form.addRow("File size:", self.lbl_size)
+        form.addRow("Downloaded:", self.lbl_downloaded)
+        form.addRow("Transfer rate:", self.lbl_rate)
+        form.addRow("Time left:", self.lbl_time)
+        form.addRow("Resume capability:", self.lbl_resume)
+        sv.addLayout(form)
+        self.details = QPlainTextEdit()
+        self.details.setObjectName("detailsBox")
+        self.details.setReadOnly(True)
+        self.details.setMaximumHeight(110)
+        self.details.hide()
+        sv.addWidget(self.details)
+        buttons = QHBoxLayout()
+        self.btn_details = QPushButton("Show details >>")
+        self.btn_details.setObjectName("toolBtn")
+        self.btn_details.clicked.connect(self._toggle_details)
+        self.btn_pause = QPushButton("⏸ Pause")
+        self.btn_cancel = QPushButton("✖ Cancel")
+        self.btn_close = QPushButton("Close")
+        self.btn_pause.clicked.connect(self._pause)
+        self.btn_cancel.clicked.connect(self._cancel)
+        self.btn_close.clicked.connect(self.accept)
+        buttons.addWidget(self.btn_details)
+        buttons.addStretch(1)
+        buttons.addWidget(self.btn_pause)
+        buttons.addWidget(self.btn_cancel)
+        buttons.addWidget(self.btn_close)
+        sv.addLayout(buttons)
+        tabs.addTab(status_tab, "Download status")
+
+        # ---- Speed Limiter tab ----
+        limiter_tab = QWidget()
+        lv = QVBoxLayout(limiter_tab)
+        self.limit_check = QCheckBox("Enable speed limit for this download")
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Limit to"))
+        self.limit_spin = QSpinBox()
+        self.limit_spin.setRange(1, 999999)
+        self.limit_spin.setValue(512)
+        self.limit_spin.setSuffix(" KB/s")
+        row.addWidget(self.limit_spin)
+        row.addStretch(1)
+        lv.addWidget(self.limit_check)
+        lv.addLayout(row)
+        note = QLabel("Note: limiting is not applied yet — placeholder UI.")
+        note.setObjectName("fileUrl")
+        lv.addWidget(note)
+        lv.addStretch(1)
+        tabs.addTab(limiter_tab, "Speed Limiter")
+
+        # ---- Options on completion tab ----
+        opts_tab = QWidget()
+        ov = QVBoxLayout(opts_tab)
+        self.opt_open_file = QCheckBox("Open the downloaded file")
+        self.opt_open_folder = QCheckBox("Open the download folder")
+        self.opt_close_app = QCheckBox("Close Reelio when finished")
+        self.opt_shutdown = QCheckBox("Shut down the PC when finished")
+        for c in (self.opt_open_file, self.opt_open_folder, self.opt_close_app, self.opt_shutdown):
+            ov.addWidget(c)
+        ov.addStretch(1)
+        tabs.addTab(opts_tab, "Options on completion")
+
+        self.update_from_job(job)
+
+    # ---- behavior ----
+
+    def _toggle_details(self):
+        visible = not self.details.isVisible()
+        self.details.setVisible(visible)
+        self.btn_details.setText("Hide details <<" if visible else "Show details >>")
+
+    def _pause(self):
+        if self.queue:
+            self.queue.pause(self.jid)
+        self.btn_pause.setEnabled(False)
+
+    def _cancel(self):
+        if self.queue:
+            self.queue.cancel(self.jid)
+        self.btn_pause.setEnabled(False)
+        self.btn_cancel.setEnabled(False)
+
+    def update_from_job(self, job: dict):
+        done, total = job.get("done", 0), job.get("total", 0)
+        speed = job.get("speed", 0.0) or 0.0
+        if job.get("status") == "done":
+            pct = 100
+        elif total > 0:
+            pct = int(done * 100 / total)
+        else:
+            pct = 0
+        self.bar.set_progress(pct, speed)
+
+        text, _ = STATUS_DISPLAY.get(job.get("status", ""), (job.get("status"), None))
+        self.lbl_status.setText(text)
+        self.lbl_size.setText(job.get("size_str") or human_size(total))
+        self.lbl_downloaded.setText(f"{human_size(done)} of {human_size(total)}")
+        mb_s = speed / (1024.0 * 1024.0)
+        self.lbl_rate.setText(
+            f"{mb_s:.2f} MB/sec ({mb_s * 8:.2f} Mbps)" if speed > 0 else "—"
+        )
+        self.lbl_time.setText(job.get("time_left") or "—")
+        engine = job.get("engine")
+        self.lbl_resume.setText(
+            "Yes" if engine in (None, "A", "B") else "Unknown"
+        )
+        running = job.get("status") in ("running", "paused")
+        self.btn_pause.setEnabled(running)
+        self.btn_cancel.setEnabled(job.get("status") not in ("done", "cancelled"))
+        self.details.setPlainText(
+            "\n".join(
+                [
+                    f"URL: {job.get('url', '')}",
+                    f"Destination: {job.get('dest', '')}",
+                    f"Engine: {engine or 'A'}  |  Threads: {job.get('threads', '-')}",
+                    f"Job ID: {self.jid}",
+                ]
+            )
+        )
 
 
 class SpeedProgressBar(QWidget):

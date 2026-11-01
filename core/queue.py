@@ -1,3 +1,4 @@
+import math
 import sqlite3
 import threading
 import time
@@ -37,6 +38,36 @@ ENGINE_A_EXTENSIONS = (
 
 def _engine_for(url: str) -> str:
     return "A" if url.lower().endswith(ENGINE_A_EXTENSIONS) else "B"
+
+
+def human_size(n) -> str:
+    """Format a byte count as e.g. '352.07 MB'."""
+    try:
+        n = float(n)
+    except (TypeError, ValueError):
+        return "—"
+    if n <= 0:
+        return "—"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1024 or unit == "TB":
+            return f"{int(n)} B" if unit == "B" else f"{n:.2f} {unit}"
+        n /= 1024.0
+    return "—"
+
+
+def _fmt_time_left(seconds) -> str:
+    """Format remaining seconds as 'MM:SS' (or 'H:MM:SS' beyond an hour)."""
+    try:
+        seconds = math.ceil(float(seconds))
+    except (TypeError, ValueError):
+        return ""
+    if seconds <= 0:
+        return ""
+    hours, rem = divmod(seconds, 3600)
+    minutes, secs = divmod(rem, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    return f"{minutes:02d}:{secs:02d}"
 
 
 class Queue:
@@ -84,6 +115,7 @@ class Queue:
                 "speed": 0.0,
                 "last_done": 0,
                 "last_ts": None,
+                "time_left": None,
             }
             if new_status != status:
                 self._save(jid, status=new_status)
@@ -120,6 +152,7 @@ class Queue:
                 "speed": 0.0,
                 "last_done": 0,
                 "last_ts": None,
+                "time_left": None,
             }
         return jid
 
@@ -143,6 +176,12 @@ class Queue:
                         "total": j.get("total", 0),
                         "error": j.get("error"),
                         "speed": round(speed, 1),
+                        "size_str": human_size(j.get("total", 0)),
+                        "time_left": (
+                            _fmt_time_left(j.get("time_left") or 0)
+                            if j["status"] == "running"
+                            else ""
+                        ),
                     }
                 )
         return snapshot
@@ -167,6 +206,11 @@ class Queue:
                     inst = max(0.0, (done - info.get("last_done", 0)) / dt)
                     # Exponential smoothing keeps the displayed speed stable.
                     info["speed"] = inst * 0.4 + (info.get("speed") or 0.0) * 0.6
+                if info.get("speed"):
+                    remaining = (total or 0) - done
+                    info["time_left"] = (
+                        max(0.0, remaining / info["speed"]) if remaining > 0 else 0.0
+                    )
             info["last_done"] = done
             info["last_ts"] = now
             info["done"] = done
@@ -269,6 +313,19 @@ class Queue:
                 info["media_dl"].cancel()
             info["status"] = "cancelled"
         self._save(jid, status="cancelled")
+
+    def remove(self, jid: str):
+        """Drop a job entirely: cancel it if running, forget it, delete its row."""
+        with self._lock:
+            info = self._jobs.pop(jid, None)
+        if not info:
+            return
+        if info.get("job") is not None:
+            info["job"].stopped = True
+        if info.get("media_dl") is not None:
+            info["media_dl"].cancel()
+        with self._conn() as c:
+            c.execute("DELETE FROM jobs WHERE id=?", (jid,))
 
     def wait(self, jid: str, timeout: float = None):
         with self._lock:

@@ -132,7 +132,8 @@ def test_ui_action_buttons():
             window.add_job(url)
             assert _pump_until(app, window, 0, "running"), "job never reached running"
 
-            panel = window.table.cellWidget(0, 3)
+            # Actions live in the last column (index 6) of the 7-column table.
+            panel = window.table.cellWidget(0, 6)
             pause_btn = _find_button(panel, "Pause")
             resume_btn = _find_button(panel, "Resume")
             cancel_btn = _find_button(panel, "Cancel")
@@ -148,7 +149,7 @@ def test_ui_action_buttons():
 
             window.add_job(url)
             assert _pump_until(app, window, 1, "running"), "second job never running"
-            cancel_btn2 = _find_button(window.table.cellWidget(1, 3), "Cancel")
+            cancel_btn2 = _find_button(window.table.cellWidget(1, 6), "Cancel")
             cancel_btn2.click()
             assert _pump_until(app, window, 1, "cancelled"), "Cancel click did not cancel"
             print("  Cancel button: OK")

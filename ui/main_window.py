@@ -18,12 +18,21 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTreeWidget,
+    QTreeWidgetItem,
     QVBoxLayout,
     QWidget,
 )
 
 from core.queue import Queue
-from ui.custom_widgets import JobCard, SpeedProgressBar, SpeedSparkline
+from ui.custom_widgets import (
+    DownloadDialog,
+    JobCard,
+    SpeedProgressBar,
+    SpeedSparkline,
+    StatusBadge,
+    category_for,
+)
 from ui.settings_dialog import SettingsDialog, load_config
 from ui.themes import DARK_QSS, LIGHT_QSS
 
@@ -40,57 +49,173 @@ ENGINE_A_EXTENSIONS = (
     ".dat",
 )
 
+COL_NAME, COL_STATUS, COL_PROGRESS, COL_SIZE, COL_RATE, COL_TIME, COL_ACTIONS = range(7)
+
+STATUS_FILTERS = [
+    ("⬇  Downloading", "running"),
+    ("✔  Completed", "done"),
+    ("⏸  Paused", "paused"),
+    ("🕘  In Queue", "pending"),
+    ("✖  Failed", "failed"),
+    ("⊘  Cancelled", "cancelled"),
+]
+
+CATEGORY_FILTERS = [
+    ("🎬  Video", "video"),
+    ("🖼  Pictures", "pictures"),
+    ("🎵  Music", "music"),
+    ("💽  Programs", "programs"),
+    ("🗜  Compressed", "compressed"),
+]
+
+GROUP_FILTERS = ["Batch", "Playlist", "Torrent", "Site Grabber"]
+
 
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Reelio — Download Manager")
-        self.setMinimumSize(980, 640)
-        self.resize(1120, 700)
+        self.setMinimumSize(1080, 680)
+        self.resize(1220, 740)
 
         central = QWidget()
-        root = QHBoxLayout(central)
+        root = QVBoxLayout(central)
         root.setContentsMargins(0, 0, 0, 0)
         root.setSpacing(0)
 
-        # ---- Sidebar -------------------------------------------------
+        root.addWidget(self._build_toolbar())
+
+        body = QHBoxLayout()
+        body.setContentsMargins(0, 0, 0, 0)
+        body.setSpacing(0)
+        body.addWidget(self._build_sidebar())
+        body.addWidget(self._build_content(), 1)
+        root.addLayout(body, 1)
+
+        self.setCentralWidget(central)
+        self.btn_toggle_sidebar.toggled.connect(self.sidebar.setVisible)
+
+        self.config = load_config()
+        self.download_folder = self.config.get("download_folder") or os.getcwd()
+        os.makedirs(self.download_folder, exist_ok=True)
+        self._apply_theme(self.config.get("theme"))
+
+        self.queue = Queue("reelio.db", max_concurrent=2, out_dir=self.download_folder)
+        self._latest = {}
+        self._filter = ("all", None)
+        self.timer = QTimer(self)
+        self.timer.timeout.connect(self._refresh_table)
+        self.timer.start(1000)  # 1 second refresh
+
+    # ---- UI construction ---------------------------------------------
+
+    def _build_toolbar(self) -> QWidget:
+        toolbar = QWidget()
+        toolbar.setObjectName("toolbar")
+        bar = QHBoxLayout(toolbar)
+        bar.setContentsMargins(10, 8, 10, 8)
+        bar.setSpacing(6)
+
+        def tool_btn(text, checkable=False, checked=False, tooltip=None):
+            btn = QPushButton(text)
+            btn.setObjectName("toolBtn")
+            btn.setCheckable(checkable)
+            btn.setChecked(checked)
+            btn.setCursor(Qt.PointingHandCursor)
+            if tooltip:
+                btn.setToolTip(tooltip)
+            return btn
+
+        self.btn_home = tool_btn("🏠 Home", checkable=True, checked=True)
+        self.btn_toggle_sidebar = tool_btn(
+            "☰", checkable=True, checked=True, tooltip="Toggle sidebar"
+        )
+        self.btn_resume_all = tool_btn("▶ Resume")
+        self.btn_stop_all = tool_btn("⏹ Stop")
+        self.btn_start_all = tool_btn("⏩ Start All")
+        self.btn_pause_all = tool_btn("⏸ Pause All")
+        self.btn_delete = tool_btn("🗑 Delete")
+        for b in (
+            self.btn_home,
+            self.btn_toggle_sidebar,
+            self.btn_resume_all,
+            self.btn_stop_all,
+            self.btn_start_all,
+            self.btn_pause_all,
+            self.btn_delete,
+        ):
+            bar.addWidget(b)
+        bar.addStretch(1)
+        self.btn_settings = tool_btn("⚙ Settings")
+        bar.addWidget(self.btn_settings)
+
+        self.btn_resume_all.clicked.connect(self.on_resume_all)
+        self.btn_stop_all.clicked.connect(self.on_stop_all)
+        self.btn_start_all.clicked.connect(self.on_start_all)
+        self.btn_pause_all.clicked.connect(self.on_pause_all)
+        self.btn_delete.clicked.connect(self.on_delete)
+        self.btn_settings.clicked.connect(self.on_settings_clicked)
+        return toolbar
+
+    def _build_sidebar(self) -> QFrame:
         self.sidebar = QFrame()
         self.sidebar.setObjectName("sidebar")
-        self.sidebar.setFixedWidth(200)
+        self.sidebar.setFixedWidth(210)
         side = QVBoxLayout(self.sidebar)
-        side.setContentsMargins(12, 18, 12, 14)
-        side.setSpacing(4)
+        side.setContentsMargins(12, 14, 12, 12)
+        side.setSpacing(8)
 
         brand = QLabel("🎬  Reelio")
         brand.setObjectName("brand")
         side.addWidget(brand)
-        side.addSpacing(14)
 
-        self.btn_nav_downloads = QPushButton("⬇  Downloads")
-        self.btn_nav_downloads.setObjectName("navBtn")
-        self.btn_nav_downloads.setCheckable(True)
-        self.btn_nav_downloads.setChecked(True)
-        self.btn_nav_downloads.setCursor(Qt.PointingHandCursor)
-        side.addWidget(self.btn_nav_downloads)
+        tree = QTreeWidget()
+        tree.setObjectName("sidebarTree")
+        tree.setHeaderHidden(True)
+        tree.setColumnCount(1)
+        tree.setIndentation(14)
+        side.addWidget(tree, 1)
+        self.sidebar_tree = tree
 
-        self.btn_settings = QPushButton("⚙  Settings")
-        self.btn_settings.setObjectName("navBtn")
-        self.btn_settings.setCheckable(True)
-        self.btn_settings.setCursor(Qt.PointingHandCursor)
-        side.addWidget(self.btn_settings)
+        def branch(parent, text, kind=None, value=None):
+            item = QTreeWidgetItem([text])
+            item.setData(0, Qt.UserRole, (kind, value))
+            if parent is None:
+                tree.addTopLevelItem(item)
+            else:
+                parent.addChild(item)
+            return item
 
-        side.addStretch(1)
+        all_item = branch(None, "📥  All Downloads", "all", None)
+        tree.setCurrentItem(all_item)
+
+        cat_root = branch(None, "🗂  Categories")
+        for text, value in CATEGORY_FILTERS:
+            branch(cat_root, text, "category", value)
+
+        status_root = branch(None, "🚦  Status")
+        for text, value in STATUS_FILTERS:
+            branch(status_root, text, "status", value)
+
+        group_root = branch(None, "👥  Groups")
+        for text in GROUP_FILTERS:
+            branch(group_root, f"👥  {text}", "group", text.lower())
+
+        for root_item in (cat_root, status_root, group_root):
+            root_item.setExpanded(True)
+
+        tree.itemClicked.connect(self._on_filter_clicked)
+
         version = QLabel("v1.0.0")
         version.setObjectName("version")
         side.addWidget(version)
+        return self.sidebar
 
-        root.addWidget(self.sidebar)
-
-        # ---- Main content --------------------------------------------
+    def _build_content(self) -> QFrame:
         content = QFrame()
         content.setObjectName("contentCard")
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(20, 20, 20, 14)
+        layout.setContentsMargins(20, 16, 20, 14)
         layout.setSpacing(12)
 
         top = QHBoxLayout()
@@ -103,15 +228,18 @@ class MainWindow(QMainWindow):
         top.addWidget(self.btn_download)
         layout.addLayout(top)
 
-        self.table = QTableWidget(0, 4)
-        self.table.setHorizontalHeaderLabels(["File Name", "Status", "Progress", "Actions"])
+        self.table = QTableWidget(0, 7)
+        self.table.setHorizontalHeaderLabels(
+            ["File Name", "Status", "Progress", "Size", "Transfer Rate", "Time Left", "Actions"]
+        )
         self.table.setShowGrid(False)
+        self.table.setAlternatingRowColors(True)
+        self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self.table.verticalHeader().setVisible(False)
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(0, QHeaderView.Stretch)
-        header.setSectionResizeMode(1, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
-        header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
+        for col in (COL_STATUS, COL_PROGRESS, COL_SIZE, COL_RATE, COL_TIME, COL_ACTIONS):
+            header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         layout.addWidget(self.table, 1)
 
         bottom = QHBoxLayout()
@@ -127,35 +255,19 @@ class MainWindow(QMainWindow):
         self.status_label.setObjectName("statusLabel")
         layout.addWidget(self.status_label)
 
-        root.addWidget(content, 1)
-        self.setCentralWidget(central)
-
-        self.config = load_config()
-        self.download_folder = self.config.get("download_folder") or os.getcwd()
-        os.makedirs(self.download_folder, exist_ok=True)
-        self._apply_theme(self.config.get("theme"))
-
-        self.queue = Queue("reelio.db", max_concurrent=2, out_dir=self.download_folder)
-        self._latest = {}
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self._refresh_table)
-        self.timer.start(1000)  # 1 second refresh
-
         self.btn_add.clicked.connect(self.on_add_clicked)
         self.btn_download.clicked.connect(self.on_add_clicked)
-        self.btn_settings.clicked.connect(self.on_nav_settings)
-        self.btn_nav_downloads.clicked.connect(self.btn_nav_downloads.setChecked)
+        self.table.cellDoubleClicked.connect(self._open_job_details)
+        return content
 
-    # ---- navigation -------------------------------------------------
+    # ---- sidebar filtering -------------------------------------------
 
-    def on_nav_settings(self):
-        # The Settings nav button opens the dialog; "Downloads" stays
-        # the active view since it is the only one so far.
-        self.btn_settings.setChecked(False)
-        self.btn_nav_downloads.setChecked(True)
-        self.on_settings_clicked()
+    def _on_filter_clicked(self, item, col):
+        self._filter = item.data(0, Qt.UserRole) or ("all", None)
+        self.sidebar_tree.setCurrentItem(item)
+        self._refresh_table()
 
-    # ---- jobs --------------------------------------------------------
+    # ---- jobs ----------------------------------------------------------
 
     def add_job(self, url: str, status: str = "pending"):
         row = self.table.rowCount()
@@ -171,13 +283,18 @@ class MainWindow(QMainWindow):
 
         url_item = QTableWidgetItem(url)
         url_item.setData(Qt.UserRole, jid)
-        self.table.setItem(row, 0, url_item)
-        self.table.setItem(row, 1, QTableWidgetItem(status))
-        self.table.setItem(row, 2, QTableWidgetItem("0%"))
+        self.table.setItem(row, COL_NAME, url_item)
+        self.table.setItem(row, COL_STATUS, QTableWidgetItem(status))
+        self.table.setItem(row, COL_PROGRESS, QTableWidgetItem("0%"))
+        self.table.setItem(row, COL_SIZE, QTableWidgetItem("—"))
+        self.table.setItem(row, COL_RATE, QTableWidgetItem("—"))
+        self.table.setItem(row, COL_TIME, QTableWidgetItem("—"))
 
         name = os.path.basename(dest) or url
-        self.table.setCellWidget(row, 0, JobCard(url, name))
-        self.table.setCellWidget(row, 2, SpeedProgressBar())
+        icon, _ = category_for(name)
+        self.table.setCellWidget(row, COL_NAME, JobCard(url, name, icon))
+        self.table.setCellWidget(row, COL_STATUS, StatusBadge())
+        self.table.setCellWidget(row, COL_PROGRESS, SpeedProgressBar())
         self._add_action_buttons(row, jid)
         self.table.setRowHeight(row, 58)
 
@@ -200,14 +317,17 @@ class MainWindow(QMainWindow):
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _, h=handler, j=jid: h(j))
             lay.addWidget(btn)
-        self.table.setCellWidget(row, 3, panel)
+        self.table.setCellWidget(row, COL_ACTIONS, panel)
 
     def update_job(self, row: int, status: str = None, progress: int = None):
         if status is not None:
-            self.table.item(row, 1).setText(status)
+            self.table.item(row, COL_STATUS).setText(status)
+            badge = self.table.cellWidget(row, COL_STATUS)
+            if isinstance(badge, StatusBadge):
+                badge.set_status(status)
         if progress is not None:
-            self.table.item(row, 2).setText(f"{progress}%")
-            bar = self.table.cellWidget(row, 2)
+            self.table.item(row, COL_PROGRESS).setText(f"{progress}%")
+            bar = self.table.cellWidget(row, COL_PROGRESS)
             if isinstance(bar, SpeedProgressBar):
                 bar.set_progress(progress)
 
@@ -222,6 +342,57 @@ class MainWindow(QMainWindow):
         dlg = SettingsDialog(self.config, self)
         dlg.settings_saved.connect(self._apply_settings)
         dlg.exec()
+
+    # ---- toolbar batch actions -----------------------------------------
+
+    def _jobs_by_status(self, status):
+        return [j for j in self.queue.list_jobs() if j["status"] == status]
+
+    def on_resume_all(self):
+        for j in self._jobs_by_status("paused"):
+            self.queue.resume(j["id"])
+        self.status_label.setText("Resumed all paused jobs")
+
+    def on_stop_all(self):
+        for j in self._jobs_by_status("running"):
+            self.queue.cancel(j["id"])
+        self.status_label.setText("Stopped all running jobs")
+
+    def on_start_all(self):
+        self.queue.start_all(self._on_progress)
+        self.status_label.setText("Started queued jobs")
+
+    def on_pause_all(self):
+        for j in self._jobs_by_status("running"):
+            self.queue.pause(j["id"])
+        self.status_label.setText("Paused all running jobs")
+
+    def on_delete(self):
+        row = self.table.currentRow()
+        if row < 0:
+            return
+        item = self.table.item(row, COL_NAME)
+        jid = item.data(Qt.UserRole) if item else None
+        if not jid:
+            return
+        self.queue.remove(jid)
+        self.table.removeRow(row)
+        self.status_label.setText("Deleted selected job")
+
+    # ---- advanced download dialog ---------------------------------------
+
+    def _open_job_details(self, row: int, col: int):
+        item = self.table.item(row, COL_NAME)
+        if not item:
+            return
+        jid = item.data(Qt.UserRole)
+        job = next((j for j in self.queue.list_jobs() if j["id"] == jid), None)
+        if not job:
+            return
+        dlg = DownloadDialog(job, self.queue, self)
+        dlg.exec()
+
+    # ---- settings / theme ------------------------------------------------
 
     def _apply_settings(self, cfg: dict):
         self.config = cfg
@@ -242,7 +413,7 @@ class MainWindow(QMainWindow):
         else:
             self.setStyleSheet("")
 
-    # ---- progress ----------------------------------------------------
+    # ---- progress ----------------------------------------------------------
 
     def _on_progress(self, jid, done, total):
         # Runs on the download thread — no widget access here.
@@ -252,31 +423,56 @@ class MainWindow(QMainWindow):
     def _refresh_table(self):
         jobs = {j["id"]: j for j in self.queue.list_jobs()}
         total_bps = 0.0
+        filter_kind, filter_value = self._filter
         for row in range(self.table.rowCount()):
-            item = self.table.item(row, 0)
+            item = self.table.item(row, COL_NAME)
             if item is None:
                 continue
             jid = item.data(Qt.UserRole)
             if not jid or jid not in jobs:
                 continue
             j = jobs[jid]
-            status_text = j["status"]
-            if status_text == "failed" and j.get("error"):
+
+            status = j["status"]
+            status_text = status
+            if status == "failed" and j.get("error"):
                 status_text = f"failed: {j['error'][:60]}"
-            self.table.item(row, 1).setText(status_text)
+            self.table.item(row, COL_STATUS).setText(status_text)
+            badge = self.table.cellWidget(row, COL_STATUS)
+            if isinstance(badge, StatusBadge):
+                badge.set_status(status)
+
             done, total = j.get("done", 0), j.get("total", 0)
-            if j["status"] == "done":
+            if status == "done":
                 pct = 100
             elif total > 0:
                 pct = int(done * 100 / total)
             else:
                 pct = 0
-            self.table.item(row, 2).setText(f"{pct}%")
+            self.table.item(row, COL_PROGRESS).setText(f"{pct}%")
             speed = j.get("speed", 0.0) or 0.0
-            if j["status"] == "running":
+            if status == "running":
                 total_bps += speed
-            bar = self.table.cellWidget(row, 2)
+            bar = self.table.cellWidget(row, COL_PROGRESS)
             if isinstance(bar, SpeedProgressBar):
                 bar.set_progress(pct, speed)
+
+            self.table.item(row, COL_SIZE).setText(j.get("size_str") or "—")
+            self.table.item(row, COL_RATE).setText(
+                f"{speed / 1048576:.1f} MB/s" if speed > 0 else "—"
+            )
+            self.table.item(row, COL_TIME).setText(j.get("time_left") or "—")
+
+            # sidebar filtering
+            visible = True
+            if filter_kind == "status":
+                visible = status == filter_value
+            elif filter_kind == "category":
+                _, label = category_for(os.path.basename(j.get("dest") or ""))
+                visible = label == filter_value
+            elif filter_kind == "group":
+                visible = True  # grouping not implemented yet
+            self.table.setRowHidden(row, not visible)
+
         self.total_speed_label.setText(f"Total Speed: {total_bps / 1048576:.1f} MB/s")
         self.sparkline.add_sample(total_bps)
