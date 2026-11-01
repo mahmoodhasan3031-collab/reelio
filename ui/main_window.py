@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
 
 from core.queue import Queue
 from core.server import LocalServer
+from ui import languages
 from ui.custom_widgets import (
     DownloadDialog,
     JobCard,
@@ -55,24 +56,17 @@ ENGINE_A_EXTENSIONS = (
 
 COL_NAME, COL_STATUS, COL_PROGRESS, COL_SIZE, COL_RATE, COL_TIME, COL_ACTIONS = range(7)
 
-STATUS_FILTERS = [
-    ("⬇  Downloading", "running"),
-    ("✔  Completed", "done"),
-    ("⏸  Paused", "paused"),
-    ("🕘  In Queue", "pending"),
-    ("✖  Failed", "failed"),
-    ("⊘  Cancelled", "cancelled"),
-]
-
-CATEGORY_FILTERS = [
-    ("🎬  Video", "video"),
-    ("🖼  Pictures", "pictures"),
-    ("🎵  Music", "music"),
-    ("💽  Programs", "programs"),
-    ("🗜  Compressed", "compressed"),
-]
-
+STATUS_KEYS = ["running", "done", "paused", "pending", "failed", "cancelled"]
+CATEGORY_KEYS = ["video", "pictures", "music", "programs", "compressed"]
 GROUP_FILTERS = ["Batch", "Playlist", "Torrent", "Site Grabber"]
+
+CATEGORY_EMOJI = {
+    "video": "🎬",
+    "pictures": "🖼",
+    "music": "🎵",
+    "programs": "💽",
+    "compressed": "🗜",
+}
 
 
 def _is_youtube(url: str) -> bool:
@@ -87,7 +81,11 @@ class MainWindow(QMainWindow):
 
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("Reelio — Download Manager")
+
+        self.config = load_config()
+        self.lang = self._language_dict()
+
+        self.setWindowTitle(self.t("app_title"))
         self.setMinimumSize(1080, 680)
         self.resize(1220, 740)
 
@@ -101,6 +99,7 @@ class MainWindow(QMainWindow):
         body = QHBoxLayout()
         body.setContentsMargins(0, 0, 0, 0)
         body.setSpacing(0)
+        self._filter = ("all", None)
         body.addWidget(self._build_sidebar())
         body.addWidget(self._build_content(), 1)
         root.addLayout(body, 1)
@@ -108,17 +107,17 @@ class MainWindow(QMainWindow):
         self.setCentralWidget(central)
         self.btn_toggle_sidebar.toggled.connect(self.sidebar.setVisible)
 
-        self.config = load_config()
         self.download_folder = self.config.get("download_folder") or os.getcwd()
         os.makedirs(self.download_folder, exist_ok=True)
         self._apply_theme(self.config.get("theme"))
 
         self.queue = Queue("reelio.db", max_concurrent=2, out_dir=self.download_folder)
         self._latest = {}
-        self._filter = ("all", None)
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh_table)
         self.timer.start(1000)  # 1 second refresh
+
+        self.load_language()
 
         # Local HTTP server for the browser extension.
         self.url_received.connect(self.add_job)
@@ -128,7 +127,45 @@ class MainWindow(QMainWindow):
             self.server.start()
         except OSError as e:
             self.server = None
-            self.status_label.setText(f"Local server unavailable ({e})")
+            self.status_label.setText(self.t("server_unavailable").format(error=e))
+
+    # ---- i18n -----------------------------------------------------------
+
+    def _language_dict(self) -> dict:
+        lang = (self.config.get("language") or "en").lower()
+        return dict(languages.BENGALI if lang == "bn" else languages.ENGLISH)
+
+    def t(self, key: str) -> str:
+        return self.lang.get(key) or languages.ENGLISH.get(key) or key
+
+    def load_language(self):
+        """Re-read the language from config and apply it to all widgets."""
+        self.lang = self._language_dict()
+        self.setWindowTitle(self.t("app_title"))
+        self.btn_home.setText(f"🏠 {self.t('home')}")
+        self.btn_toggle_sidebar.setToolTip(self.t("toggle_sidebar"))
+        self.btn_resume_all.setText(f"▶ {self.t('resume_all')}")
+        self.btn_stop_all.setText(f"⏹ {self.t('stop_all')}")
+        self.btn_start_all.setText(f"⏩ {self.t('start_all')}")
+        self.btn_pause_all.setText(f"⏸ {self.t('pause_all')}")
+        self.btn_delete.setText(f"🗑 {self.t('delete')}")
+        self.btn_settings.setText(f"⚙ {self.t('settings')}")
+        self.url_input.setPlaceholderText(self.t("url_placeholder"))
+        self.btn_add.setText(self.t("add"))
+        self.btn_batch.setText(self.t("batch"))
+        self.btn_download.setText(self.t("download"))
+        for col, key in (
+            (COL_NAME, "col_file_name"),
+            (COL_STATUS, "col_status"),
+            (COL_PROGRESS, "col_progress"),
+            (COL_SIZE, "col_size"),
+            (COL_RATE, "col_rate"),
+            (COL_TIME, "col_time"),
+            (COL_ACTIONS, "col_actions"),
+        ):
+            self.table.horizontalHeaderItem(col).setText(self.t(key))
+        self._rebuild_tree()
+        self._refresh_table()
 
     def closeEvent(self, event):
         if self.server is not None:
@@ -154,15 +191,15 @@ class MainWindow(QMainWindow):
                 btn.setToolTip(tooltip)
             return btn
 
-        self.btn_home = tool_btn("🏠 Home", checkable=True, checked=True)
+        self.btn_home = tool_btn(f"🏠 {self.t('home')}", checkable=True, checked=True)
         self.btn_toggle_sidebar = tool_btn(
-            "☰", checkable=True, checked=True, tooltip="Toggle sidebar"
+            "☰", checkable=True, checked=True, tooltip=self.t("toggle_sidebar")
         )
-        self.btn_resume_all = tool_btn("▶ Resume")
-        self.btn_stop_all = tool_btn("⏹ Stop")
-        self.btn_start_all = tool_btn("⏩ Start All")
-        self.btn_pause_all = tool_btn("⏸ Pause All")
-        self.btn_delete = tool_btn("🗑 Delete")
+        self.btn_resume_all = tool_btn(f"▶ {self.t('resume_all')}")
+        self.btn_stop_all = tool_btn(f"⏹ {self.t('stop_all')}")
+        self.btn_start_all = tool_btn(f"⏩ {self.t('start_all')}")
+        self.btn_pause_all = tool_btn(f"⏸ {self.t('pause_all')}")
+        self.btn_delete = tool_btn(f"🗑 {self.t('delete')}")
         for b in (
             self.btn_home,
             self.btn_toggle_sidebar,
@@ -174,7 +211,7 @@ class MainWindow(QMainWindow):
         ):
             bar.addWidget(b)
         bar.addStretch(1)
-        self.btn_settings = tool_btn("⚙ Settings")
+        self.btn_settings = tool_btn(f"⚙ {self.t('settings')}")
         bar.addWidget(self.btn_settings)
 
         self.btn_resume_all.clicked.connect(self.on_resume_all)
@@ -204,6 +241,18 @@ class MainWindow(QMainWindow):
         tree.setIndentation(14)
         side.addWidget(tree, 1)
         self.sidebar_tree = tree
+        tree.itemClicked.connect(self._on_filter_clicked)
+        self._rebuild_tree()
+
+        version = QLabel("v1.0.0")
+        version.setObjectName("version")
+        side.addWidget(version)
+        return self.sidebar
+
+    def _rebuild_tree(self):
+        """(Re)populate the sidebar tree with the active language's labels."""
+        tree = self.sidebar_tree
+        tree.clear()
 
         def branch(parent, text, kind=None, value=None):
             item = QTreeWidgetItem([text])
@@ -214,30 +263,36 @@ class MainWindow(QMainWindow):
                 parent.addChild(item)
             return item
 
-        all_item = branch(None, "📥  All Downloads", "all", None)
-        tree.setCurrentItem(all_item)
+        all_item = branch(None, f"📥  {self.t('tree_all')}", "all", None)
 
-        cat_root = branch(None, "🗂  Categories")
-        for text, value in CATEGORY_FILTERS:
-            branch(cat_root, text, "category", value)
+        cat_root = branch(None, f"🗂  {self.t('tree_categories')}")
+        for key in CATEGORY_KEYS:
+            branch(
+                cat_root,
+                f"{CATEGORY_EMOJI[key]}  {self.t('cat_' + key)}",
+                "category",
+                key,
+            )
 
-        status_root = branch(None, "🚦  Status")
-        for text, value in STATUS_FILTERS:
-            branch(status_root, text, "status", value)
+        status_root = branch(None, f"🚦  {self.t('tree_status')}")
+        for key in STATUS_KEYS:
+            branch(status_root, self.t("status_" + key), "status", key)
 
-        group_root = branch(None, "👥  Groups")
-        for text in GROUP_FILTERS:
-            branch(group_root, f"👥  {text}", "group", text.lower())
+        group_root = branch(None, f"👥  {self.t('tree_groups')}")
+        for name in GROUP_FILTERS:
+            branch(group_root, f"👥  {name}", "group", name.lower())
 
         for root_item in (cat_root, status_root, group_root):
             root_item.setExpanded(True)
 
-        tree.itemClicked.connect(self._on_filter_clicked)
-
-        version = QLabel("v1.0.0")
-        version.setObjectName("version")
-        side.addWidget(version)
-        return self.sidebar
+        # restore the active filter selection
+        target = all_item
+        for i in range(tree.topLevelItemCount()):
+            root = tree.topLevelItem(i)
+            for j in range(root.childCount()):
+                if root.child(j).data(0, Qt.UserRole) == self._filter:
+                    target = root.child(j)
+        tree.setCurrentItem(target)
 
     def _build_content(self) -> QFrame:
         content = QFrame()
@@ -248,10 +303,10 @@ class MainWindow(QMainWindow):
 
         top = QHBoxLayout()
         self.url_input = QLineEdit()
-        self.url_input.setPlaceholderText("Paste URL here")
-        self.btn_add = QPushButton("Add")
-        self.btn_batch = QPushButton("Batch")
-        self.btn_download = QPushButton("Download")
+        self.url_input.setPlaceholderText(self.t("url_placeholder"))
+        self.btn_add = QPushButton(self.t("add"))
+        self.btn_batch = QPushButton(self.t("batch"))
+        self.btn_download = QPushButton(self.t("download"))
         top.addWidget(self.url_input, 1)
         top.addWidget(self.btn_add)
         top.addWidget(self.btn_batch)
@@ -260,7 +315,15 @@ class MainWindow(QMainWindow):
 
         self.table = QTableWidget(0, 7)
         self.table.setHorizontalHeaderLabels(
-            ["File Name", "Status", "Progress", "Size", "Transfer Rate", "Time Left", "Actions"]
+            [
+                self.t("col_file_name"),
+                self.t("col_status"),
+                self.t("col_progress"),
+                self.t("col_size"),
+                self.t("col_rate"),
+                self.t("col_time"),
+                self.t("col_actions"),
+            ]
         )
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
@@ -277,14 +340,14 @@ class MainWindow(QMainWindow):
 
         bottom = QHBoxLayout()
         self.sparkline = SpeedSparkline()
-        self.total_speed_label = QLabel("Total Speed: 0.0 MB/s")
+        self.total_speed_label = QLabel(f"{self.t('total_speed')}: 0.0 MB/s")
         self.total_speed_label.setObjectName("totalSpeed")
         bottom.addWidget(self.sparkline)
         bottom.addWidget(self.total_speed_label)
         bottom.addStretch(1)
         layout.addLayout(bottom)
 
-        self.status_label = QLabel("Ready")
+        self.status_label = QLabel(self.t("ready"))
         self.status_label.setObjectName("statusLabel")
         layout.addWidget(self.status_label)
 
@@ -372,6 +435,7 @@ class MainWindow(QMainWindow):
             badge = self.table.cellWidget(row, COL_STATUS)
             if isinstance(badge, StatusBadge):
                 badge.set_status(status)
+                badge.setText(self.t("status_" + status))
         if progress is not None:
             self.table.item(row, COL_PROGRESS).setText(f"{progress}%")
             bar = self.table.cellWidget(row, COL_PROGRESS)
@@ -389,29 +453,29 @@ class MainWindow(QMainWindow):
     def _ask_audio_preference(self, url: str) -> bool:
         """Ask Video (MP4) vs Audio (MP3) for YouTube URLs. Returns is_audio."""
         box = QMessageBox(self)
-        box.setWindowTitle("Reelio")
-        box.setText("Download as Video (MP4) or Audio (MP3)?")
+        box.setWindowTitle(self.t("prompt_title"))
+        box.setText(self.t("prompt_question"))
         box.setInformativeText(url)
-        audio_btn = box.addButton("Audio (MP3)", QMessageBox.YesRole)
-        video_btn = box.addButton("Video (MP4)", QMessageBox.NoRole)
+        audio_btn = box.addButton(self.t("download_audio"), QMessageBox.YesRole)
+        video_btn = box.addButton(self.t("download_video"), QMessageBox.NoRole)
         box.setDefaultButton(video_btn)
         box.exec()
         return box.clickedButton() is audio_btn
 
     def on_batch_clicked(self):
         dlg = QDialog(self)
-        dlg.setWindowTitle("Batch Download")
+        dlg.setWindowTitle(self.t("batch_title"))
         dlg.setMinimumWidth(540)
         lay = QVBoxLayout(dlg)
         edit = QTextEdit()
-        edit.setPlaceholderText("Paste multiple URLs here, one per line...")
+        edit.setPlaceholderText(self.t("batch_placeholder"))
         edit.setMinimumHeight(200)
         lay.addWidget(edit)
         buttons = QHBoxLayout()
         buttons.addStretch(1)
-        btn_add_all = QPushButton("Add All")
+        btn_add_all = QPushButton(self.t("add_all"))
         btn_add_all.setDefault(True)
-        btn_cancel = QPushButton("Cancel")
+        btn_cancel = QPushButton(self.t("cancel"))
         btn_add_all.clicked.connect(dlg.accept)
         btn_cancel.clicked.connect(dlg.reject)
         buttons.addWidget(btn_add_all)
@@ -429,7 +493,7 @@ class MainWindow(QMainWindow):
         if urls:
             # Start up to max_concurrent; finishing jobs pull the rest.
             self.queue.start_all()
-            self.status_label.setText(f"Batch: queued {len(urls)} job(s)")
+            self.status_label.setText(self.t("batch_queued").format(n=len(urls)))
         return len(urls)
 
     def on_settings_clicked(self):
@@ -445,21 +509,21 @@ class MainWindow(QMainWindow):
     def on_resume_all(self):
         for j in self._jobs_by_status("paused"):
             self.queue.resume(j["id"])
-        self.status_label.setText("Resumed all paused jobs")
+        self.status_label.setText(self.t("resumed_all"))
 
     def on_stop_all(self):
         for j in self._jobs_by_status("running"):
             self.queue.cancel(j["id"])
-        self.status_label.setText("Stopped all running jobs")
+        self.status_label.setText(self.t("stopped_all"))
 
     def on_start_all(self):
         self.queue.start_all(self._on_progress)
-        self.status_label.setText("Started queued jobs")
+        self.status_label.setText(self.t("started_all"))
 
     def on_pause_all(self):
         for j in self._jobs_by_status("running"):
             self.queue.pause(j["id"])
-        self.status_label.setText("Paused all running jobs")
+        self.status_label.setText(self.t("paused_all"))
 
     def on_delete(self):
         row = self.table.currentRow()
@@ -471,7 +535,7 @@ class MainWindow(QMainWindow):
             return
         self.queue.remove(jid)
         self.table.removeRow(row)
-        self.status_label.setText("Deleted selected job")
+        self.status_label.setText(self.t("deleted"))
 
     # ---- advanced download dialog ---------------------------------------
 
@@ -494,8 +558,9 @@ class MainWindow(QMainWindow):
         os.makedirs(self.download_folder, exist_ok=True)
         self.queue.out_dir = self.download_folder
         self._apply_theme(cfg.get("theme"))
+        self.load_language()
         self.status_label.setText(
-            f"Settings saved — downloads go to: {self.download_folder}"
+            self.t("settings_saved").format(folder=self.download_folder)
         )
 
     def _apply_theme(self, theme):
@@ -535,6 +600,7 @@ class MainWindow(QMainWindow):
             badge = self.table.cellWidget(row, COL_STATUS)
             if isinstance(badge, StatusBadge):
                 badge.set_status(status)
+                badge.setText(self.t("status_" + status))
 
             done, total = j.get("done", 0), j.get("total", 0)
             if status == "done":
@@ -568,5 +634,7 @@ class MainWindow(QMainWindow):
                 visible = True  # grouping not implemented yet
             self.table.setRowHidden(row, not visible)
 
-        self.total_speed_label.setText(f"Total Speed: {total_bps / 1048576:.1f} MB/s")
+        self.total_speed_label.setText(
+            f"{self.t('total_speed')}: {total_bps / 1048576:.1f} MB/s"
+        )
         self.sparkline.add_sample(total_bps)

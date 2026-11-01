@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ui.languages import BENGALI, ENGLISH
+
 CONFIG_PATH = Path.home() / ".reelio" / "config.json"
 
 
@@ -36,7 +38,11 @@ class SettingsDialog(QDialog):
 
     def __init__(self, current: dict = None, parent=None):
         super().__init__(parent)
-        self.setWindowTitle("Settings")
+        current = current or {}
+        lang = (current.get("language") or "en").lower()
+        tr = BENGALI if lang == "bn" else ENGLISH
+
+        self.setWindowTitle(tr["settings_title"])
         self.setMinimumWidth(420)
         current = current or {}
 
@@ -47,21 +53,28 @@ class SettingsDialog(QDialog):
         row = QHBoxLayout(folder_row)
         row.setContentsMargins(0, 0, 0, 0)
         self.folder_edit = QLineEdit(current.get("download_folder") or os.getcwd())
-        browse_btn = QPushButton("Browse")
+        browse_btn = QPushButton(tr["browse"])
         browse_btn.clicked.connect(self._browse)
         row.addWidget(self.folder_edit, 1)
         row.addWidget(browse_btn)
-        form.addRow("Download Folder", folder_row)
+        form.addRow(tr["download_folder"], folder_row)
+
+        self.lang_combo = QComboBox()
+        self.lang_combo.addItem("English", "en")
+        self.lang_combo.addItem("বাংলা", "bn")
+        idx = self.lang_combo.findData(lang)
+        self.lang_combo.setCurrentIndex(idx if idx >= 0 else 0)
+        form.addRow(tr["language"], self.lang_combo)
 
         self.theme_combo = QComboBox()
         self.theme_combo.addItems(["Light", "Dark", "System"])
         self.theme_combo.setCurrentText(current.get("theme") or "System")
-        form.addRow("Theme", self.theme_combo)
+        form.addRow(tr["theme"], self.theme_combo)
 
         layout.addLayout(form)
 
-        self.btn_save = QPushButton("Save")
-        self.btn_cancel = QPushButton("Cancel")
+        self.btn_save = QPushButton(tr["save"])
+        self.btn_cancel = QPushButton(tr["cancel"])
         self.btn_save.setDefault(True)
         self.btn_save.clicked.connect(self._on_save)
         self.btn_cancel.clicked.connect(self.reject)
@@ -80,6 +93,7 @@ class SettingsDialog(QDialog):
     def values(self) -> dict:
         return {
             "download_folder": self.folder_edit.text().strip() or os.getcwd(),
+            "language": self.lang_combo.currentData() or "en",
             "theme": self.theme_combo.currentText(),
         }
 

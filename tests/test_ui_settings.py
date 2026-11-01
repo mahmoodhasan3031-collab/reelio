@@ -193,7 +193,11 @@ def test_settings_dialog():
             assert got.get("download_folder") == str(tmpdir), got
             assert got.get("theme") == "Dark", got
             on_disk = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
-            assert on_disk == {"download_folder": str(tmpdir), "theme": "Dark"}, on_disk
+            assert on_disk == {
+                "download_folder": str(tmpdir),
+                "theme": "Dark",
+                "language": "en",
+            }, on_disk
             print("  Save writes config.json + emits settings_saved: OK")
 
             window._apply_settings(got)
