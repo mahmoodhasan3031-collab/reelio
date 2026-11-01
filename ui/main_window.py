@@ -39,6 +39,7 @@ from ui.custom_widgets import (
     StatusBadge,
     category_for,
 )
+from ui.grabber_dialog import GrabberDialog
 from ui.settings_dialog import SettingsDialog, load_config
 from ui.themes import DARK_QSS, LIGHT_QSS
 
@@ -150,6 +151,7 @@ class MainWindow(QMainWindow):
         self.btn_start_all.setText(f"⏩ {self.t('start_all')}")
         self.btn_pause_all.setText(f"⏸ {self.t('pause_all')}")
         self.btn_delete.setText(f"🗑 {self.t('delete')}")
+        self.btn_grabber.setText(f"🌐 {self.t('site_grabber')}")
         self.btn_settings.setText(f"⚙ {self.t('settings')}")
         self.url_input.setPlaceholderText(self.t("url_placeholder"))
         self.btn_add.setText(self.t("add"))
@@ -201,6 +203,7 @@ class MainWindow(QMainWindow):
         self.btn_start_all = tool_btn(f"⏩ {self.t('start_all')}")
         self.btn_pause_all = tool_btn(f"⏸ {self.t('pause_all')}")
         self.btn_delete = tool_btn(f"🗑 {self.t('delete')}")
+        self.btn_grabber = tool_btn(f"🌐 {self.t('site_grabber')}")
         for b in (
             self.btn_home,
             self.btn_toggle_sidebar,
@@ -209,6 +212,7 @@ class MainWindow(QMainWindow):
             self.btn_start_all,
             self.btn_pause_all,
             self.btn_delete,
+            self.btn_grabber,
         ):
             bar.addWidget(b)
         bar.addStretch(1)
@@ -220,6 +224,7 @@ class MainWindow(QMainWindow):
         self.btn_start_all.clicked.connect(self.on_start_all)
         self.btn_pause_all.clicked.connect(self.on_pause_all)
         self.btn_delete.clicked.connect(self.on_delete)
+        self.btn_grabber.clicked.connect(self.on_grabber_clicked)
         self.btn_settings.clicked.connect(self.on_settings_clicked)
         return toolbar
 
@@ -574,6 +579,19 @@ class MainWindow(QMainWindow):
         self.queue.remove(jid)
         self.table.removeRow(row)
         self.status_label.setText(self.t("deleted"))
+
+    def on_grabber_clicked(self):
+        dlg = GrabberDialog(self.lang, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        urls = dlg.selected_urls
+        if not urls:
+            self.status_label.setText(self.t("grabber_none_selected"))
+            return
+        for u in urls:
+            self.queue_job(u)
+        self.queue.start_all()
+        self.status_label.setText(self.t("batch_queued").format(n=len(urls)))
 
     # ---- advanced download dialog ---------------------------------------
 
