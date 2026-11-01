@@ -73,9 +73,10 @@ def get_formats(url: str) -> dict:
 
 
 class MediaDownloader:
-    def __init__(self, out_dir: str, progress_cb=None):
+    def __init__(self, out_dir: str, progress_cb=None, proxy: str = None):
         self.out_dir = out_dir
         self.progress_cb = progress_cb
+        self.proxy = proxy
         self.cancelled = False
         self._last_pct = -1
 
@@ -94,6 +95,8 @@ class MediaDownloader:
             "noprogress": True,
             "progress_hooks": [self._hook],
         }
+        if self.proxy:
+            ydl_opts["proxy"] = self.proxy
         if format_id:
             ydl_opts["format"] = format_id
         elif extract_audio:

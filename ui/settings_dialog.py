@@ -66,6 +66,10 @@ class SettingsDialog(QDialog):
         self.lang_combo.setCurrentIndex(idx if idx >= 0 else 0)
         form.addRow(tr["language"], self.lang_combo)
 
+        self.proxy_edit = QLineEdit((current.get("proxy_url") or "").strip())
+        self.proxy_edit.setPlaceholderText("http://127.0.0.1:8080")
+        form.addRow(tr["settings_proxy"], self.proxy_edit)
+
         self.theme_combo = QComboBox()
         self.theme_combo.addItems(["Light", "Dark", "System"])
         self.theme_combo.setCurrentText(current.get("theme") or "System")
@@ -94,6 +98,7 @@ class SettingsDialog(QDialog):
         return {
             "download_folder": self.folder_edit.text().strip() or os.getcwd(),
             "language": self.lang_combo.currentData() or "en",
+            "proxy_url": self.proxy_edit.text().strip(),
             "theme": self.theme_combo.currentText(),
         }
 

@@ -6,10 +6,11 @@ import httpx
 
 
 class DownloadJob:
-    def __init__(self, url: str, dest: str, threads: int = 8):
+    def __init__(self, url: str, dest: str, threads: int = 8, proxy: str = None):
         self.url = url
         self.dest = Path(dest)
         self.threads = threads
+        self.proxy = proxy
         self.part = self.dest.with_suffix(self.dest.suffix + ".part")
         self.state_path = self.part.with_suffix(self.part.suffix + ".state.json")
         self.paused = False
@@ -24,7 +25,9 @@ class DownloadJob:
         self.state_path.write_text(json.dumps(self._info))
 
     def probe(self):
-        with httpx.Client(follow_redirects=True, timeout=30) as c:
+        with httpx.Client(
+            follow_redirects=True, timeout=30, proxy=self.proxy
+        ) as c:
             r = c.head(self.url)
             r.raise_for_status()
             size = int(r.headers.get("content-length", 0))
@@ -64,7 +67,9 @@ class DownloadJob:
         return str(self.dest)
 
     def _single(self, progress):
-        with httpx.Client(follow_redirects=True, timeout=None) as c:
+        with httpx.Client(
+            follow_redirects=True, timeout=None, proxy=self.proxy
+        ) as c:
             with c.stream("GET", self.url) as r:
                 r.raise_for_status()
                 total = int(r.headers.get("content-length", 0))
@@ -88,7 +93,9 @@ class DownloadJob:
         def worker(i):
             start, end = self._info["chunks"][i]
             headers = {"Range": f"bytes={start}-{end}"}
-            with httpx.Client(follow_redirects=True, timeout=None) as c:
+            with httpx.Client(
+                follow_redirects=True, timeout=None, proxy=self.proxy
+            ) as c:
                 with c.stream("GET", self.url, headers=headers) as r:
                     r.raise_for_status()
                     with open(self.part, "r+b") as f:

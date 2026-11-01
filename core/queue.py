@@ -20,7 +20,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     done INTEGER DEFAULT 0,
     error TEXT,
     created REAL NOT NULL,
-    updated REAL NOT NULL
+    updated REAL NOT NULL,
+    scheduled_time REAL DEFAULT 0,
+    proxy TEXT DEFAULT ''
 );
 """
 
@@ -105,20 +107,83 @@ class Queue:
         self._init_db()
         self._load_pending()
 
+        self._sched_stop = threading.Event()
+        self._sched_thread = threading.Thread(
+            target=self._scheduler_loop, name="reelio-scheduler", daemon=True
+        )
+        self._sched_thread.start()
+
+    def _scheduler_loop(self):
+        """Start pending jobs whose scheduled_time has arrived (every 5s)."""
+        while not self._sched_stop.wait(5):
+            now = time.time()
+            with self._lock:
+                due = [
+                    jid
+                    for jid, j in self._jobs.items()
+                    if j["status"] == "pending"
+                    and 0 < j.get("scheduled_time", 0) <= now
+                ]
+            for jid in due:
+                with self._lock:
+                    info = self._jobs.get(jid)
+                    if not info:
+                        continue
+                    info["scheduled_time"] = 0
+                self._save(jid, scheduled_time=0)
+                self.start(jid)
+
+    def stop(self):
+        """Stop the background scheduler (daemon threads die with the app)."""
+        self._sched_stop.set()
+
+    def schedule(self, jid: str, timestamp: float):
+        """Mark a pending job to start automatically at `timestamp` (epoch)."""
+        ts = float(timestamp)
+        with self._lock:
+            info = self._jobs.get(jid)
+            if not info:
+                return
+            info["scheduled_time"] = ts
+            info["status"] = "pending"
+        self._save(jid, scheduled_time=ts, status="pending")
+
+    def set_proxy(self, jid: str, proxy_url: str):
+        """Set (or clear, with '') the proxy used by this job."""
+        proxy = proxy_url or ""
+        with self._lock:
+            info = self._jobs.get(jid)
+            if not info:
+                return
+            info["proxy"] = proxy
+        self._save(jid, proxy=proxy)
+
     def _conn(self):
         return sqlite3.connect(self.db_path, check_same_thread=False)
 
     def _init_db(self):
         with self._conn() as c:
             c.executescript(SCHEMA)
+            # Migrate databases created before these columns existed.
+            for stmt in (
+                "ALTER TABLE jobs ADD COLUMN scheduled_time REAL DEFAULT 0",
+                "ALTER TABLE jobs ADD COLUMN proxy TEXT DEFAULT ''",
+            ):
+                try:
+                    c.execute(stmt)
+                except sqlite3.OperationalError:
+                    pass  # column already exists
 
     def _load_pending(self):
         with self._conn() as c:
             rows = c.execute(
-                "SELECT id, url, dest, status, threads, total, done, error "
+                "SELECT id, url, dest, status, threads, total, done, error, "
+                "scheduled_time, proxy "
                 "FROM jobs WHERE status IN ('pending','running','paused')"
             ).fetchall()
-        for jid, url, dest, status, threads, total, done, error in rows:
+        for (
+            jid, url, dest, status, threads, total, done, error, sched, proxy
+        ) in rows:
             new_status = "pending" if status == "running" else status
             self._jobs[jid] = {
                 "url": url,
@@ -136,6 +201,8 @@ class Queue:
                 "last_ts": None,
                 "time_left": None,
                 "is_audio": False,
+                "scheduled_time": float(sched or 0),
+                "proxy": proxy or "",
             }
             if new_status != status:
                 self._save(jid, status=new_status)
@@ -147,15 +214,23 @@ class Queue:
         with self._conn() as c:
             c.execute(f"UPDATE jobs SET {cols} WHERE id=?", vals)
 
-    def add(self, url: str, dest: str, threads: int = 8, is_audio: bool = False) -> str:
+    def add(
+        self,
+        url: str,
+        dest: str,
+        threads: int = 8,
+        is_audio: bool = False,
+        proxy: str = "",
+    ) -> str:
         jid = uuid.uuid4().hex[:12]
         engine = _engine_for(url)
         now = time.time()
         with self._conn() as c:
             c.execute(
                 "INSERT INTO jobs (id, url, dest, status, threads, total, done, "
-                "error, created, updated) VALUES (?, ?, ?, 'pending', ?, 0, 0, NULL, ?, ?)",
-                (jid, url, dest, threads, now, now),
+                "error, created, updated, scheduled_time, proxy) "
+                "VALUES (?, ?, ?, 'pending', ?, 0, 0, NULL, ?, ?, 0, ?)",
+                (jid, url, dest, threads, now, now, proxy or ""),
             )
         with self._lock:
             self._jobs[jid] = {
@@ -174,6 +249,8 @@ class Queue:
                 "last_ts": None,
                 "time_left": None,
                 "is_audio": bool(is_audio),
+                "scheduled_time": 0.0,
+                "proxy": proxy or "",
             }
         return jid
 
@@ -203,6 +280,7 @@ class Queue:
                             if j["status"] == "running"
                             else ""
                         ),
+                        "scheduled_time": j.get("scheduled_time", 0),
                     }
                 )
         return snapshot
@@ -245,7 +323,11 @@ class Queue:
 
         engine = info.get("engine") or _engine_for(info["url"])
         if engine == "B":
-            media_dl = MediaDownloader(self.out_dir, progress_cb=progress)
+            media_dl = MediaDownloader(
+                self.out_dir,
+                progress_cb=progress,
+                proxy=info.get("proxy") or None,
+            )
             info["media_dl"] = media_dl
 
             def runner():
@@ -274,7 +356,12 @@ class Queue:
                     # Keep the queue saturated: launch the next pending job.
                     self.start_all(progress_cb)
         else:
-            job = DownloadJob(info["url"], info["dest"], info["threads"])
+            job = DownloadJob(
+                info["url"],
+                info["dest"],
+                info["threads"],
+                proxy=info.get("proxy") or None,
+            )
             info["job"] = job
 
             def runner():

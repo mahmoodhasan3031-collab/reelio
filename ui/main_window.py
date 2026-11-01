@@ -1,4 +1,6 @@
 import os
+import time
+from datetime import datetime
 from pathlib import Path
 
 os.environ["PATH"] = (
@@ -7,8 +9,9 @@ os.environ["PATH"] = (
     + str(Path(__file__).resolve().parent.parent / "tools" / "bin")
 )
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QDateTime, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QDateTimeEdit,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -26,6 +29,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from PySide6.QtWidgets import QInputDialog
 
 from core.media import get_playlist_urls
 from core.queue import Queue
@@ -74,6 +78,10 @@ CATEGORY_EMOJI = {
 def _is_youtube(url: str) -> bool:
     u = (url or "").lower()
     return "youtube.com/" in u or "youtu.be/" in u
+
+
+def _valid_proxy(proxy: str) -> bool:
+    return proxy.startswith(("http://", "https://", "socks5://", "socks4://"))
 
 
 class MainWindow(QMainWindow):
@@ -156,6 +164,8 @@ class MainWindow(QMainWindow):
         self.url_input.setPlaceholderText(self.t("url_placeholder"))
         self.btn_add.setText(self.t("add"))
         self.btn_batch.setText(self.t("batch"))
+        self.btn_schedule.setText(f"⏰ {self.t('schedule')}")
+        self.btn_proxy.setText(f"🔗 {self.t('proxy')}")
         self.btn_download.setText(self.t("download"))
         for col, key in (
             (COL_NAME, "col_file_name"),
@@ -173,6 +183,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         if self.server is not None:
             self.server.stop()
+        if self.queue is not None:
+            self.queue.stop()
         super().closeEvent(event)
 
     # ---- UI construction ---------------------------------------------
@@ -312,10 +324,14 @@ class MainWindow(QMainWindow):
         self.url_input.setPlaceholderText(self.t("url_placeholder"))
         self.btn_add = QPushButton(self.t("add"))
         self.btn_batch = QPushButton(self.t("batch"))
+        self.btn_schedule = QPushButton(f"⏰ {self.t('schedule')}")
+        self.btn_proxy = QPushButton(f"🔗 {self.t('proxy')}")
         self.btn_download = QPushButton(self.t("download"))
         top.addWidget(self.url_input, 1)
         top.addWidget(self.btn_add)
         top.addWidget(self.btn_batch)
+        top.addWidget(self.btn_schedule)
+        top.addWidget(self.btn_proxy)
         top.addWidget(self.btn_download)
         layout.addLayout(top)
 
@@ -359,6 +375,8 @@ class MainWindow(QMainWindow):
 
         self.btn_add.clicked.connect(self.on_add_clicked)
         self.btn_batch.clicked.connect(self.on_batch_clicked)
+        self.btn_schedule.clicked.connect(self.on_schedule_clicked)
+        self.btn_proxy.clicked.connect(self.on_proxy_clicked)
         self.btn_download.clicked.connect(self.on_add_clicked)
         self.table.cellDoubleClicked.connect(self._open_job_details)
         return content
@@ -385,7 +403,8 @@ class MainWindow(QMainWindow):
             )
         else:
             dest = "media_download.mp4"
-        jid = self.queue.add(url, dest, is_audio=is_audio)
+        proxy = (self.config.get("proxy_url") or "").strip()
+        jid = self.queue.add(url, dest, is_audio=is_audio, proxy=proxy)
 
         url_item = QTableWidgetItem(url)
         url_item.setData(Qt.UserRole, jid)
@@ -458,6 +477,59 @@ class MainWindow(QMainWindow):
         is_audio = self._ask_audio_preference(url) if _is_youtube(url) else False
         self.add_job(url, is_audio=is_audio)
         self.url_input.clear()
+
+    def on_schedule_clicked(self):
+        url = self.url_input.text().strip()
+        if not url:
+            return
+        dlg = QDialog(self)
+        dlg.setWindowTitle(self.t("schedule_dialog_title"))
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel(self.t("schedule_prompt")))
+        dt_edit = QDateTimeEdit(QDateTime.currentDateTime().addSecs(600))
+        dt_edit.setCalendarPopup(True)
+        dt_edit.setDisplayFormat("yyyy-MM-dd HH:mm:ss")
+        lay.addWidget(dt_edit)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        btn_ok = QPushButton(self.t("ok"))
+        btn_cancel = QPushButton(self.t("cancel"))
+        btn_ok.clicked.connect(dlg.accept)
+        btn_cancel.clicked.connect(dlg.reject)
+        row.addWidget(btn_ok)
+        row.addWidget(btn_cancel)
+        lay.addLayout(row)
+
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        ts = dt_edit.dateTime().toSecsSinceEpoch()
+        jid = self.queue_job(url)
+        self.queue.schedule(jid, ts)
+        self.status_label.setText(
+            self.t("schedule_queued").format(
+                time=dt_edit.dateTime().toString("yyyy-MM-dd HH:mm:ss")
+            )
+        )
+        self.url_input.clear()
+
+    def on_proxy_clicked(self):
+        current = (self.config.get("proxy_url") or "").strip()
+        text, ok = QInputDialog.getText(
+            self, self.t("proxy_dialog_title"), self.t("proxy_hint"), text=current
+        )
+        if not ok:
+            return
+        proxy = text.strip()
+        if proxy and not _valid_proxy(proxy):
+            QMessageBox.warning(self, self.t("prompt_title"), self.t("invalid_proxy"))
+            return
+        self.config["proxy_url"] = proxy
+        from ui.settings_dialog import save_config
+
+        save_config(self.config)
+        self.status_label.setText(
+            self.t("proxy_saved") if proxy else self.t("proxy_cleared")
+        )
 
     def _add_playlist(self, url: str) -> bool:
         """Expand a playlist URL into queued jobs. Returns True when handled.
@@ -653,10 +725,16 @@ class MainWindow(QMainWindow):
             if status == "failed" and j.get("error"):
                 status_text = f"failed: {j['error'][:60]}"
             self.table.item(row, COL_STATUS).setText(status_text)
+            scheduled = (
+                status == "pending" and j.get("scheduled_time", 0) > time.time()
+            )
             badge = self.table.cellWidget(row, COL_STATUS)
             if isinstance(badge, StatusBadge):
                 badge.set_status(status)
-                badge.setText(self.t("status_" + status))
+                if scheduled:
+                    badge.setText(self.t("status_scheduled"))
+                else:
+                    badge.setText(self.t("status_" + status))
 
             done, total = j.get("done", 0), j.get("total", 0)
             if status == "done":
@@ -677,7 +755,12 @@ class MainWindow(QMainWindow):
             self.table.item(row, COL_RATE).setText(
                 f"{speed / 1048576:.1f} MB/s" if speed > 0 else "—"
             )
-            self.table.item(row, COL_TIME).setText(j.get("time_left") or "—")
+            if scheduled:
+                self.table.item(row, COL_TIME).setText(
+                    datetime.fromtimestamp(j["scheduled_time"]).strftime("%H:%M:%S")
+                )
+            else:
+                self.table.item(row, COL_TIME).setText(j.get("time_left") or "—")
 
             # sidebar filtering
             visible = True

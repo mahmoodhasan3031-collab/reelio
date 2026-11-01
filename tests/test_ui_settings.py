@@ -197,6 +197,7 @@ def test_settings_dialog():
                 "download_folder": str(tmpdir),
                 "theme": "Dark",
                 "language": "en",
+                "proxy_url": "",
             }, on_disk
             print("  Save writes config.json + emits settings_saved: OK")
 

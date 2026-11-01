@@ -71,6 +71,22 @@ ENGLISH = {
     "grabber_scan_failed": "Scan failed: {error}",
     "grabber_found": "Found {n} downloadable files",
     "grabber_none_selected": "No files selected",
+    # scheduler
+    "schedule": "Schedule",
+    "schedule_dialog_title": "Schedule Download",
+    "schedule_prompt": "Start this download at:",
+    "schedule_queued": "Scheduled for {time}",
+    "ok": "OK",
+    # proxy
+    "proxy": "Proxy",
+    "proxy_dialog_title": "Proxy Settings",
+    "proxy_hint": "Proxy URL (empty = direct), e.g. http://127.0.0.1:8080 or socks5://...",
+    "invalid_proxy": "Invalid proxy URL — use http(s):// or socks5://",
+    "proxy_saved": "Proxy updated — applies to new jobs",
+    "proxy_cleared": "Proxy cleared (direct connection)",
+    "settings_proxy": "Proxy (empty = direct)",
+    # scheduled status
+    "status_scheduled": "⏰ Scheduled",
     # per-download details dialog
     "tab_status": "Download status",
     "tab_limiter": "Speed Limiter",
@@ -185,6 +201,22 @@ BENGALI = {
     "grabber_scan_failed": "স্ক্যান ব্যর্থ হয়েছে: {error}",
     "grabber_found": "{n}টি ডাউনলোডযোগ্য ফাইল পাওয়া গেছে",
     "grabber_none_selected": "কোনো ফাইল নির্বাচন করা হয়নি",
+    # scheduler
+    "schedule": "সময়সূচি",
+    "schedule_dialog_title": "ডাউনলোড সময়সূচি",
+    "schedule_prompt": "এই ডাউনলোড শুরু হবে:",
+    "schedule_queued": "{time}-এর জন্য নির্ধারিত",
+    "ok": "ঠিক আছে",
+    # proxy
+    "proxy": "প্রক্সি",
+    "proxy_dialog_title": "প্রক্সি সেটিংস",
+    "proxy_hint": "প্রক্সি URL (খালি = সরাসরি), যেমন http://127.0.0.1:8080 বা socks5://...",
+    "invalid_proxy": "অবৈধ প্রক্সি URL — http(s):// বা socks5:// ব্যবহার করুন",
+    "proxy_saved": "প্রক্সি আপডেট হয়েছে — নতুন কাজে প্রযোজ্য",
+    "proxy_cleared": "প্রক্সি মুছে ফেলা হয়েছে (সরাসরি সংযোগ)",
+    "settings_proxy": "প্রক্সি (খালি = সরাসরি)",
+    # scheduled status
+    "status_scheduled": "⏰ নির্ধারিত",
     # per-download details dialog
     "tab_status": "ডাউনলোড অবস্থা",
     "tab_limiter": "স্পিড লিমিটার",
