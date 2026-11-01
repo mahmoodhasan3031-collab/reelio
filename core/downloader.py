@@ -61,6 +61,7 @@ class DownloadJob:
         self.part.rename(self.dest)
         if self.state_path.exists():
             self.state_path.unlink()
+        return str(self.dest)
 
     def _single(self, progress):
         with httpx.Client(follow_redirects=True, timeout=None) as c:

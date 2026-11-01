@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -72,6 +73,11 @@ CATEGORY_FILTERS = [
 ]
 
 GROUP_FILTERS = ["Batch", "Playlist", "Torrent", "Site Grabber"]
+
+
+def _is_youtube(url: str) -> bool:
+    u = (url or "").lower()
+    return "youtube.com/" in u or "youtu.be/" in u
 
 
 class MainWindow(QMainWindow):
@@ -297,7 +303,9 @@ class MainWindow(QMainWindow):
 
     # ---- jobs ----------------------------------------------------------
 
-    def _create_job_row(self, url: str, status: str = "pending") -> tuple:
+    def _create_job_row(
+        self, url: str, status: str = "pending", is_audio: bool = False
+    ) -> tuple:
         """Insert the table row and enqueue the job without starting it."""
         row = self.table.rowCount()
         self.table.insertRow(row)
@@ -308,7 +316,7 @@ class MainWindow(QMainWindow):
             )
         else:
             dest = "media_download.mp4"
-        jid = self.queue.add(url, dest)
+        jid = self.queue.add(url, dest, is_audio=is_audio)
 
         url_item = QTableWidgetItem(url)
         url_item.setData(Qt.UserRole, jid)
@@ -329,8 +337,8 @@ class MainWindow(QMainWindow):
         self.table.setRowHeight(row, 58)
         return row, jid
 
-    def add_job(self, url: str, status: str = "pending"):
-        row, jid = self._create_job_row(url, status)
+    def add_job(self, url: str, status: str = "pending", is_audio: bool = False):
+        row, jid = self._create_job_row(url, status, is_audio)
         self.queue.start(jid, self._on_progress)
         return row
 
@@ -374,8 +382,21 @@ class MainWindow(QMainWindow):
         url = self.url_input.text().strip()
         if not url:
             return
-        self.add_job(url)
+        is_audio = self._ask_audio_preference(url) if _is_youtube(url) else False
+        self.add_job(url, is_audio=is_audio)
         self.url_input.clear()
+
+    def _ask_audio_preference(self, url: str) -> bool:
+        """Ask Video (MP4) vs Audio (MP3) for YouTube URLs. Returns is_audio."""
+        box = QMessageBox(self)
+        box.setWindowTitle("Reelio")
+        box.setText("Download as Video (MP4) or Audio (MP3)?")
+        box.setInformativeText(url)
+        audio_btn = box.addButton("Audio (MP3)", QMessageBox.YesRole)
+        video_btn = box.addButton("Video (MP4)", QMessageBox.NoRole)
+        box.setDefaultButton(video_btn)
+        box.exec()
+        return box.clickedButton() is audio_btn
 
     def on_batch_clicked(self):
         dlg = QDialog(self)

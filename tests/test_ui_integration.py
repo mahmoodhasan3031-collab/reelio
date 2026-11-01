@@ -54,8 +54,11 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    server = HTTPServer(("127.0.0.1", 8765), Handler)
+    # Port 0 = ephemeral: the app's own extension server owns 8765, so the
+    # test server must not fight it for a fixed port.
+    server = HTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    port = server.server_address[1]
 
     tmpdir = tempfile.mkdtemp()
     old_cwd = os.getcwd()
@@ -65,7 +68,7 @@ def main():
         app = QApplication.instance() or QApplication(sys.argv)
         window = MainWindow()
         try:
-            window.add_job("http://127.0.0.1:8765/test.bin")
+            window.add_job(f"http://127.0.0.1:{port}/test.bin")
             assert window.table.rowCount() == 1, window.table.rowCount()
             assert window.table.item(0, 1).text() == "pending"
 
@@ -82,7 +85,8 @@ def main():
                 window.table.item(0, 2).text()
             )
 
-            downloaded = Path(tmpdir) / "test.bin"
+            # .bin falls into the "Other" auto-categorization subfolder
+            downloaded = Path(tmpdir) / "Other" / "test.bin"
             assert downloaded.exists(), f"missing: {downloaded}"
             assert downloaded.stat().st_size == SIZE, downloaded.stat().st_size
             assert downloaded.read_bytes() == PAYLOAD, "content mismatch"

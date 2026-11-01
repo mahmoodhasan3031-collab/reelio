@@ -1,8 +1,10 @@
 import math
+import shutil
 import sqlite3
 import threading
 import time
 import uuid
+from pathlib import Path
 
 from core.downloader import DownloadJob
 from core.media import MediaDownloader
@@ -70,6 +72,23 @@ def _fmt_time_left(seconds) -> str:
     return f"{minutes:02d}:{secs:02d}"
 
 
+CATEGORY_FOLDERS = [
+    ("Video", (".mp4", ".mkv", ".webm")),
+    ("Music", (".mp3", ".m4a")),
+    ("Programs", (".exe", ".msi", ".zip", ".rar")),
+    ("Documents", (".pdf", ".docx", ".txt")),
+]
+
+
+def categorize_path(filename: str) -> str:
+    """Map a file name to its category subfolder ('Other' as fallback)."""
+    name = (filename or "").lower()
+    for folder, extensions in CATEGORY_FOLDERS:
+        if any(name.endswith(ext) for ext in extensions):
+            return folder
+    return "Other"
+
+
 class Queue:
     def __init__(
         self,
@@ -116,6 +135,7 @@ class Queue:
                 "last_done": 0,
                 "last_ts": None,
                 "time_left": None,
+                "is_audio": False,
             }
             if new_status != status:
                 self._save(jid, status=new_status)
@@ -127,7 +147,7 @@ class Queue:
         with self._conn() as c:
             c.execute(f"UPDATE jobs SET {cols} WHERE id=?", vals)
 
-    def add(self, url: str, dest: str, threads: int = 8) -> str:
+    def add(self, url: str, dest: str, threads: int = 8, is_audio: bool = False) -> str:
         jid = uuid.uuid4().hex[:12]
         engine = _engine_for(url)
         now = time.time()
@@ -153,6 +173,7 @@ class Queue:
                 "last_done": 0,
                 "last_ts": None,
                 "time_left": None,
+                "is_audio": bool(is_audio),
             }
         return jid
 
@@ -229,9 +250,14 @@ class Queue:
 
             def runner():
                 try:
-                    media_dl.download(info["url"])
+                    final = media_dl.download(
+                        info["url"], extract_audio=bool(info.get("is_audio"))
+                    )
+                    final = self._categorize(info, final)
                     info["status"] = "done"
-                    self._save(jid, status="done", done=info.get("total", 0))
+                    self._save(
+                        jid, status="done", done=info.get("total", 0), dest=final
+                    )
                 except Exception as e:
                     if media_dl.cancelled:
                         info["status"] = "cancelled"
@@ -253,13 +279,16 @@ class Queue:
 
             def runner():
                 try:
-                    job.download(progress=progress)
+                    final = job.download(progress=progress)
                     if job.stopped:
                         info["status"] = "cancelled"
                         self._save(jid, status="cancelled")
                         return
+                    final = self._categorize(info, final)
                     info["status"] = "done"
-                    self._save(jid, status="done", done=info.get("total", 0))
+                    self._save(
+                        jid, status="done", done=info.get("total", 0), dest=final
+                    )
                 except Exception as e:
                     info["status"] = "failed"
                     info["error"] = str(e)
@@ -276,6 +305,32 @@ class Queue:
         with self._lock:
             self._workers[jid] = t
         t.start()
+
+    def _categorize(self, info: dict, path: str) -> str:
+        """Move a finished download into its category subfolder (best effort).
+
+        Returns the new path, or the original path if the move was not
+        possible. Updates info["dest"] to the final location.
+        """
+        try:
+            src = Path(path)
+            if not src.is_file():
+                return path
+            dest_dir = Path(self.out_dir) / categorize_path(src.name)
+            if src.parent == dest_dir:
+                return str(src)
+            dest_dir.mkdir(parents=True, exist_ok=True)
+            target = dest_dir / src.name
+            if target.exists():
+                stem, suffix, i = src.stem, src.suffix, 1
+                while target.exists():
+                    target = dest_dir / f"{stem} ({i}){suffix}"
+                    i += 1
+            shutil.move(str(src), str(target))
+            info["dest"] = str(target)
+            return str(target)
+        except Exception:
+            return path
 
     def start_all(self, progress_cb=None):
         with self._lock:

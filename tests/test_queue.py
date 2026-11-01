@@ -98,11 +98,13 @@ def test_engine_b():
         assert events, "no progress events"
         media = [
             p
-            for p in Path(tmpdir).iterdir()
+            for p in Path(tmpdir).rglob("*")
             if p.suffix.lower() in (".mp4", ".webm", ".mkv")
             and p.stat().st_size > 0
         ]
         assert media, f"no media file produced in {tmpdir}"
+        # auto-categorization places video files under Video/
+        assert media[0].parent.name == "Video", media[0]
         print(
             f"  test_engine_b: PASSED  file={media[0].name} "
             f"({media[0].stat().st_size} bytes, {len(events)} progress events)"

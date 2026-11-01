@@ -63,10 +63,14 @@ class MediaDownloader:
             "outtmpl": outtmpl,
             "quiet": True,
             "no_warnings": True,
+            "noprogress": True,
             "progress_hooks": [self._hook],
         }
         if format_id:
             ydl_opts["format"] = format_id
+        elif extract_audio:
+            # No need to pull the video stream when only the audio is kept.
+            ydl_opts["format"] = "bestaudio/best"
         else:
             ydl_opts["format"] = "bestvideo*+bestaudio/best"
         if extract_audio:
