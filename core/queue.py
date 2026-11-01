@@ -195,6 +195,9 @@ class Queue:
             info = self._jobs[jid]
             info["status"] = "running"
             info["error"] = None
+            # Reserve the slot now so concurrent start_all calls (e.g. from
+            # finishing runners) cannot double-start the same job.
+            self._workers[jid] = None
         self._save(jid, status="running", error=None)
 
         def progress(done, total):
@@ -242,6 +245,8 @@ class Queue:
                     info["last_ts"] = None
                     with self._lock:
                         self._workers.pop(jid, None)
+                    # Keep the queue saturated: launch the next pending job.
+                    self.start_all(progress_cb)
         else:
             job = DownloadJob(info["url"], info["dest"], info["threads"])
             info["job"] = job
@@ -264,6 +269,8 @@ class Queue:
                     info["last_ts"] = None
                     with self._lock:
                         self._workers.pop(jid, None)
+                    # Keep the queue saturated: launch the next pending job.
+                    self.start_all(progress_cb)
 
         t = threading.Thread(target=runner, daemon=True)
         with self._lock:
@@ -272,8 +279,10 @@ class Queue:
 
     def start_all(self, progress_cb=None):
         with self._lock:
+            running = sum(1 for j in self._jobs.values() if j["status"] == "running")
+            slots = max(0, self.max_concurrent - running)
             pending = [jid for jid, j in self._jobs.items() if j["status"] == "pending"]
-        for jid in pending[: self.max_concurrent]:
+        for jid in pending[:slots]:
             self.start(jid, progress_cb)
 
     def pause(self, jid: str):

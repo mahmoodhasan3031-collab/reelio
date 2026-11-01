@@ -274,7 +274,8 @@ class MainWindow(QMainWindow):
 
     # ---- jobs ----------------------------------------------------------
 
-    def add_job(self, url: str, status: str = "pending"):
+    def _create_job_row(self, url: str, status: str = "pending") -> tuple:
+        """Insert the table row and enqueue the job without starting it."""
         row = self.table.rowCount()
         self.table.insertRow(row)
 
@@ -302,9 +303,17 @@ class MainWindow(QMainWindow):
         self.table.setCellWidget(row, COL_PROGRESS, SpeedProgressBar())
         self._add_action_buttons(row, jid)
         self.table.setRowHeight(row, 58)
+        return row, jid
 
+    def add_job(self, url: str, status: str = "pending"):
+        row, jid = self._create_job_row(url, status)
         self.queue.start(jid, self._on_progress)
         return row
+
+    def queue_job(self, url: str) -> str:
+        """Enqueue a job without starting it; the queue manages concurrency."""
+        _, jid = self._create_job_row(url)
+        return jid
 
     def _add_action_buttons(self, row: int, jid: str):
         panel = QWidget()
@@ -370,9 +379,11 @@ class MainWindow(QMainWindow):
     def _add_batch_urls(self, text: str) -> int:
         urls = [line.strip() for line in text.splitlines() if line.strip()]
         for url in urls:
-            self.add_job(url)
+            self.queue_job(url)
         if urls:
-            self.status_label.setText(f"Batch: added {len(urls)} job(s)")
+            # Start up to max_concurrent; finishing jobs pull the rest.
+            self.queue.start_all()
+            self.status_label.setText(f"Batch: queued {len(urls)} job(s)")
         return len(urls)
 
     def on_settings_clicked(self):
