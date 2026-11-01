@@ -121,7 +121,14 @@ class MainWindow(QMainWindow):
         os.makedirs(self.download_folder, exist_ok=True)
         self._apply_theme(self.config.get("theme"))
 
-        self.queue = Queue("reelio.db", max_concurrent=2, out_dir=self.download_folder)
+        # Writable per-user data directory: the packaged exe must not try to
+        # create reelio.db next to itself (Program Files is read-only for
+        # standard users, which crashed sqlite on startup).
+        app_data = Path(os.environ.get("APPDATA", Path.home())) / "Reelio"
+        app_data.mkdir(parents=True, exist_ok=True)
+        self.db_path = str(app_data / "reelio.db")
+
+        self.queue = Queue(self.db_path, max_concurrent=2, out_dir=self.download_folder)
         self._latest = {}
         self.timer = QTimer(self)
         self.timer.timeout.connect(self._refresh_table)
