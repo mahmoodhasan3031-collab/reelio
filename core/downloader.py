@@ -1,8 +1,12 @@
 import json
 import threading
+import time
 from pathlib import Path
 
 import httpx
+
+MAX_RETRIES = 5
+RECONNECT_DELAY = 5.0
 
 
 class DownloadJob:
@@ -28,10 +32,15 @@ class DownloadJob:
         with httpx.Client(
             follow_redirects=True, timeout=30, proxy=self.proxy
         ) as c:
-            r = c.head(self.url)
-            r.raise_for_status()
-            size = int(r.headers.get("content-length", 0))
-            accept = r.headers.get("accept-ranges", "none")
+            resp = self._open(c, "HEAD", self.url)
+            if resp is None:
+                return
+            try:
+                resp.raise_for_status()
+                size = int(resp.headers.get("content-length", 0))
+                accept = resp.headers.get("accept-ranges", "none")
+            finally:
+                resp.close()
             self._info = {
                 "size": size,
                 "ranges": accept.lower() == "bytes",
@@ -66,16 +75,39 @@ class DownloadJob:
             self.state_path.unlink()
         return str(self.dest)
 
+    def _open(self, client, method, url, headers=None):
+        """Open a streaming response with auto-reconnect on network errors.
+
+        Retries up to MAX_RETRIES times (sleeping RECONNECT_DELAY between
+        attempts), then raises the last error. Returns None if the download
+        was stopped while reconnecting.
+        """
+        last_error = None
+        for _ in range(MAX_RETRIES):
+            if self.stopped:
+                return None
+            try:
+                request = client.build_request(method, url, headers=headers or {})
+                return client.send(request, stream=True)
+            except (httpx.RequestError, httpx.TimeoutException) as e:
+                last_error = e
+                print("Reconnecting...", flush=True)
+                time.sleep(RECONNECT_DELAY)
+        raise last_error
+
     def _single(self, progress):
         with httpx.Client(
             follow_redirects=True, timeout=None, proxy=self.proxy
         ) as c:
-            with c.stream("GET", self.url) as r:
-                r.raise_for_status()
-                total = int(r.headers.get("content-length", 0))
+            resp = self._open(c, "GET", self.url)
+            if resp is None:
+                return
+            try:
+                resp.raise_for_status()
+                total = int(resp.headers.get("content-length", 0))
                 done = 0
                 with open(self.part, "wb") as f:
-                    for chunk in r.iter_bytes(65536):
+                    for chunk in resp.iter_bytes(65536):
                         if self.stopped:
                             return
                         while self.paused:
@@ -84,6 +116,8 @@ class DownloadJob:
                         done += len(chunk)
                         if progress and total:
                             progress(done, total)
+            finally:
+                resp.close()
 
     def _multi(self, progress):
         size = self._info["size"]
@@ -96,11 +130,14 @@ class DownloadJob:
             with httpx.Client(
                 follow_redirects=True, timeout=None, proxy=self.proxy
             ) as c:
-                with c.stream("GET", self.url, headers=headers) as r:
-                    r.raise_for_status()
+                resp = self._open(c, "GET", self.url, headers=headers)
+                if resp is None:
+                    return
+                try:
+                    resp.raise_for_status()
                     with open(self.part, "r+b") as f:
                         f.seek(start)
-                        for chunk in r.iter_bytes(65536):
+                        for chunk in resp.iter_bytes(65536):
                             if self.stopped:
                                 return
                             while self.paused:
@@ -110,6 +147,8 @@ class DownloadJob:
                                 done_bytes[i] += len(chunk)
                                 if progress:
                                     progress(sum(done_bytes), size)
+                finally:
+                    resp.close()
 
         self.part.parent.mkdir(parents=True, exist_ok=True)
         with open(self.part, "wb") as f:

@@ -1,8 +1,9 @@
 import os
 import shutil
-
-import yt_dlp
 from pathlib import Path
+
+import httpx
+import yt_dlp
 
 
 def get_playlist_urls(url: str) -> list:
@@ -79,6 +80,31 @@ class MediaDownloader:
         self.proxy = proxy
         self.cancelled = False
         self._last_pct = -1
+
+    def download_thumbnail(self, url: str) -> str:
+        """Download a YouTube video's thumbnail into the download folder.
+
+        Returns the path of the saved .jpg file.
+        """
+        opts = {"quiet": True, "no_warnings": True, "skip_download": True}
+        if self.proxy:
+            opts["proxy"] = self.proxy
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            info = ydl.extract_info(url, download=False)
+        thumb_url = info.get("thumbnail")
+        if not thumb_url:
+            raise RuntimeError("no thumbnail found for this video")
+        title = info.get("title") or "thumbnail"
+        safe = "".join(c for c in title if c not in '\\/:*?"<>|').strip() or "thumbnail"
+        dest = Path(self.out_dir) / f"{safe}.jpg"
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        with httpx.Client(
+            follow_redirects=True, timeout=30, proxy=self.proxy
+        ) as client:
+            resp = client.get(thumb_url)
+            resp.raise_for_status()
+            dest.write_bytes(resp.content)
+        return str(dest)
 
     def download(self, url: str, format_id: str = None, extract_audio: bool = False) -> str:
         if shutil.which("ffmpeg") is None:

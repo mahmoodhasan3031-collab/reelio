@@ -77,6 +77,7 @@ def _fmt_time_left(seconds) -> str:
 CATEGORY_FOLDERS = [
     ("Video", (".mp4", ".mkv", ".webm")),
     ("Music", (".mp3", ".m4a")),
+    ("Pictures", (".jpg", ".jpeg", ".png", ".webp")),
     ("Programs", (".exe", ".msi", ".zip", ".rar")),
     ("Documents", (".pdf", ".docx", ".txt")),
 ]
@@ -221,6 +222,7 @@ class Queue:
         threads: int = 8,
         is_audio: bool = False,
         proxy: str = "",
+        is_thumbnail: bool = False,
     ) -> str:
         jid = uuid.uuid4().hex[:12]
         engine = _engine_for(url)
@@ -249,6 +251,7 @@ class Queue:
                 "last_ts": None,
                 "time_left": None,
                 "is_audio": bool(is_audio),
+                "is_thumbnail": bool(is_thumbnail),
                 "scheduled_time": 0.0,
                 "proxy": proxy or "",
             }
@@ -281,6 +284,8 @@ class Queue:
                             else ""
                         ),
                         "scheduled_time": j.get("scheduled_time", 0),
+                        "is_audio": bool(j.get("is_audio")),
+                        "is_thumbnail": bool(j.get("is_thumbnail")),
                     }
                 )
         return snapshot
@@ -332,9 +337,12 @@ class Queue:
 
             def runner():
                 try:
-                    final = media_dl.download(
-                        info["url"], extract_audio=bool(info.get("is_audio"))
-                    )
+                    if info.get("is_thumbnail"):
+                        final = media_dl.download_thumbnail(info["url"])
+                    else:
+                        final = media_dl.download(
+                            info["url"], extract_audio=bool(info.get("is_audio"))
+                        )
                     final = self._categorize(info, final)
                     info["status"] = "done"
                     self._save(

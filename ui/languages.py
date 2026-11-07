@@ -52,9 +52,11 @@ ENGLISH = {
     "server_unavailable": "Local server unavailable ({error})",
     # audio preference prompt
     "prompt_title": "Reelio",
-    "prompt_question": "Download as Video (MP4) or Audio (MP3)?",
+    "prompt_question": "Download as Video, Audio, or Thumbnail?",
     "download_video": "Video (MP4)",
     "download_audio": "Audio (MP3)",
+    "download_thumbnail": "Thumbnail",
+    "reconnecting": "Reconnecting...",
     # playlist expansion
     "playlist_prompt": "Playlist detected with {n} videos. Add all to queue?",
     "playlist_add_all": "Add all to queue",
@@ -182,9 +184,11 @@ BENGALI = {
     "server_unavailable": "লোকাল সার্ভার উপলব্ধ নয় ({error})",
     # audio preference prompt
     "prompt_title": "রিলিও",
-    "prompt_question": "ভিডিও (MP4) নাকি অডিও (MP3) হিসেবে ডাউনলোড করবেন?",
+    "prompt_question": "ভিডিও, অডিও নাকি থাম্বনেইল হিসেবে ডাউনলোড করবেন?",
     "download_video": "ভিডিও (MP4)",
     "download_audio": "অডিও (MP3)",
+    "download_thumbnail": "থাম্বনেইল",
+    "reconnecting": "পুনরায় সংযোগ করছে...",
     # playlist expansion
     "playlist_prompt": "প্লেলিস্ট শনাক্ত হয়েছে — {n}টি ভিডিও। সবগুলো সারিতে যোগ করবেন?",
     "playlist_add_all": "সবগুলো সারিতে যোগ করুন",

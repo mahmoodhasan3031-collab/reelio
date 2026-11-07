@@ -398,7 +398,11 @@ class MainWindow(QMainWindow):
     # ---- jobs ----------------------------------------------------------
 
     def _create_job_row(
-        self, url: str, status: str = "pending", is_audio: bool = False
+        self,
+        url: str,
+        status: str = "pending",
+        is_audio: bool = False,
+        is_thumbnail: bool = False,
     ) -> tuple:
         """Insert the table row and enqueue the job without starting it."""
         row = self.table.rowCount()
@@ -411,7 +415,9 @@ class MainWindow(QMainWindow):
         else:
             dest = "media_download.mp4"
         proxy = (self.config.get("proxy_url") or "").strip()
-        jid = self.queue.add(url, dest, is_audio=is_audio, proxy=proxy)
+        jid = self.queue.add(
+            url, dest, is_audio=is_audio, proxy=proxy, is_thumbnail=is_thumbnail
+        )
 
         url_item = QTableWidgetItem(url)
         url_item.setData(Qt.UserRole, jid)
@@ -432,8 +438,14 @@ class MainWindow(QMainWindow):
         self.table.setRowHeight(row, 58)
         return row, jid
 
-    def add_job(self, url: str, status: str = "pending", is_audio: bool = False):
-        row, jid = self._create_job_row(url, status, is_audio)
+    def add_job(
+        self,
+        url: str,
+        status: str = "pending",
+        is_audio: bool = False,
+        is_thumbnail: bool = False,
+    ):
+        row, jid = self._create_job_row(url, status, is_audio, is_thumbnail)
         self.queue.start(jid, self._on_progress)
         return row
 
@@ -481,8 +493,12 @@ class MainWindow(QMainWindow):
         if "list=" in url and self._add_playlist(url):
             self.url_input.clear()
             return
-        is_audio = self._ask_audio_preference(url) if _is_youtube(url) else False
-        self.add_job(url, is_audio=is_audio)
+        kind = self._ask_download_kind(url) if _is_youtube(url) else "video"
+        self.add_job(
+            url,
+            is_audio=(kind == "audio"),
+            is_thumbnail=(kind == "thumbnail"),
+        )
         self.url_input.clear()
 
     def on_schedule_clicked(self):
@@ -572,17 +588,23 @@ class MainWindow(QMainWindow):
         self.status_label.setText(self.t("playlist_queued").format(n=len(urls)))
         return True
 
-    def _ask_audio_preference(self, url: str) -> bool:
-        """Ask Video (MP4) vs Audio (MP3) for YouTube URLs. Returns is_audio."""
+    def _ask_download_kind(self, url: str) -> str:
+        """Ask Video / Audio / Thumbnail for YouTube URLs."""
         box = QMessageBox(self)
         box.setWindowTitle(self.t("prompt_title"))
         box.setText(self.t("prompt_question"))
         box.setInformativeText(url)
         audio_btn = box.addButton(self.t("download_audio"), QMessageBox.YesRole)
+        thumb_btn = box.addButton(self.t("download_thumbnail"), QMessageBox.ActionRole)
         video_btn = box.addButton(self.t("download_video"), QMessageBox.NoRole)
         box.setDefaultButton(video_btn)
         box.exec()
-        return box.clickedButton() is audio_btn
+        clicked = box.clickedButton()
+        if clicked is audio_btn:
+            return "audio"
+        if clicked is thumb_btn:
+            return "thumbnail"
+        return "video"
 
     def on_batch_clicked(self):
         dlg = QDialog(self)
