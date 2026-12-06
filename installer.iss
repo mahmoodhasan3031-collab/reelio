@@ -5,7 +5,7 @@
 [Setup]
 AppId={{D4A7B2F1-6C3E-4B8A-9E2D-1F5C8A7B3E90}
 AppName=Reelio
-AppVersion=1.0.0
+AppVersion=1.0.1
 AppPublisher=Reelio
 DefaultDirName={autopf}\Reelio
 DefaultGroupName=Reelio

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import httpx
 
-CURRENT_VERSION = "1.0.0"
+CURRENT_VERSION = "1.0.1"
 REPO = "mahmoodhasan3031-collab/reelio"
 RELEASES_API = f"https://api.github.com/repos/{REPO}/releases/latest"
 USER_AGENT = "Reelio-Updater"
