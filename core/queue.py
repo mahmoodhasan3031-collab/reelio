@@ -1,4 +1,5 @@
 import math
+import os
 import shutil
 import sqlite3
 import threading
@@ -7,7 +8,7 @@ import uuid
 from pathlib import Path
 
 from core.downloader import DownloadJob
-from core.media import MediaDownloader
+from core.media import MediaDownloader, normalize_quality
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -22,7 +23,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     created REAL NOT NULL,
     updated REAL NOT NULL,
     scheduled_time REAL DEFAULT 0,
-    proxy TEXT DEFAULT ''
+    proxy TEXT DEFAULT '',
+    quality TEXT DEFAULT 'best'
 );
 """
 
@@ -100,6 +102,12 @@ class Queue:
         out_dir: str = ".",
     ):
         self.db_path = db_path
+        # The packaged app keeps its DB under %APPDATA%\Reelio. Make sure
+        # the directory exists before sqlite opens the file, otherwise
+        # sqlite reports "unable to open database file" on a clean profile.
+        parent = os.path.dirname(os.path.abspath(db_path))
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         self.max_concurrent = max_concurrent
         self.out_dir = out_dir
         self._lock = threading.Lock()
@@ -169,6 +177,7 @@ class Queue:
             for stmt in (
                 "ALTER TABLE jobs ADD COLUMN scheduled_time REAL DEFAULT 0",
                 "ALTER TABLE jobs ADD COLUMN proxy TEXT DEFAULT ''",
+                "ALTER TABLE jobs ADD COLUMN quality TEXT DEFAULT 'best'",
             ):
                 try:
                     c.execute(stmt)
@@ -179,13 +188,14 @@ class Queue:
         with self._conn() as c:
             rows = c.execute(
                 "SELECT id, url, dest, status, threads, total, done, error, "
-                "scheduled_time, proxy "
+                "scheduled_time, proxy, quality "
                 "FROM jobs WHERE status IN ('pending','running','paused')"
             ).fetchall()
         for (
-            jid, url, dest, status, threads, total, done, error, sched, proxy
+            jid, url, dest, status, threads, total, done, error, sched, proxy, quality
         ) in rows:
             new_status = "pending" if status == "running" else status
+            quality = normalize_quality(quality)
             self._jobs[jid] = {
                 "url": url,
                 "dest": dest,
@@ -201,7 +211,8 @@ class Queue:
                 "last_done": 0,
                 "last_ts": None,
                 "time_left": None,
-                "is_audio": False,
+                "is_audio": quality == "audio",
+                "quality": quality,
                 "scheduled_time": float(sched or 0),
                 "proxy": proxy or "",
             }
@@ -223,16 +234,19 @@ class Queue:
         is_audio: bool = False,
         proxy: str = "",
         is_thumbnail: bool = False,
+        quality: str = "best",
     ) -> str:
         jid = uuid.uuid4().hex[:12]
         engine = _engine_for(url)
+        # Audio-only is just another quality token, so one column drives both.
+        quality = normalize_quality("audio" if is_audio else quality)
         now = time.time()
         with self._conn() as c:
             c.execute(
                 "INSERT INTO jobs (id, url, dest, status, threads, total, done, "
-                "error, created, updated, scheduled_time, proxy) "
-                "VALUES (?, ?, ?, 'pending', ?, 0, 0, NULL, ?, ?, 0, ?)",
-                (jid, url, dest, threads, now, now, proxy or ""),
+                "error, created, updated, scheduled_time, proxy, quality) "
+                "VALUES (?, ?, ?, 'pending', ?, 0, 0, NULL, ?, ?, 0, ?, ?)",
+                (jid, url, dest, threads, now, now, proxy or "", quality),
             )
         with self._lock:
             self._jobs[jid] = {
@@ -250,7 +264,8 @@ class Queue:
                 "last_done": 0,
                 "last_ts": None,
                 "time_left": None,
-                "is_audio": bool(is_audio),
+                "is_audio": quality == "audio",
+                "quality": quality,
                 "is_thumbnail": bool(is_thumbnail),
                 "scheduled_time": 0.0,
                 "proxy": proxy or "",
@@ -341,7 +356,9 @@ class Queue:
                         final = media_dl.download_thumbnail(info["url"])
                     else:
                         final = media_dl.download(
-                            info["url"], extract_audio=bool(info.get("is_audio"))
+                            info["url"],
+                            extract_audio=bool(info.get("is_audio")),
+                            quality=info.get("quality") or "best",
                         )
                     final = self._categorize(info, final)
                     info["status"] = "done"
@@ -438,28 +455,49 @@ class Queue:
     def pause(self, jid: str):
         with self._lock:
             info = self._jobs.get(jid)
-            if not info or info.get("job") is None:
+            if not info or info.get("status") != "running":
                 return
-            info["job"].paused = True
+            job = info.get("job")
+            media_dl = info.get("media_dl")
+            if job is not None:
+                job.paused = True
+            elif media_dl is not None:
+                media_dl.paused = True
+            else:
+                return
             info["status"] = "paused"
         self._save(jid, status="paused")
 
     def resume(self, jid: str):
+        """Play button: un-pause a paused job or (re)start a stopped one.
+
+        Works for both engines: engine A freezes its worker threads, engine B
+        (yt-dlp media) blocks inside its progress hook.
+        """
         with self._lock:
             info = self._jobs.get(jid)
             if not info:
                 return
-            if info.get("job") is not None:
-                info["job"].paused = False
+            status = info["status"]
+            if status == "running":
+                return
+            if status == "paused" and jid in self._workers:
+                if info.get("job") is not None:
+                    info["job"].paused = False
+                if info.get("media_dl") is not None:
+                    info["media_dl"].paused = False
                 info["status"] = "running"
                 self._save(jid, status="running")
                 return
-            if info["status"] == "paused":
-                restart = True
-            else:
-                restart = False
-        if restart:
-            self.start(jid)
+            if status not in ("paused", "pending", "cancelled", "failed"):
+                return
+            if jid in self._workers:
+                # The old runner is still unwinding; requeue so start_all
+                # launches it as soon as the slot frees up.
+                info["status"] = "pending"
+                self._save(jid, status="pending")
+                return
+        self.start(jid)
 
     def cancel(self, jid: str):
         with self._lock:

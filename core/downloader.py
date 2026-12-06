@@ -111,7 +111,7 @@ class DownloadJob:
                         if self.stopped:
                             return
                         while self.paused:
-                            pass
+                            time.sleep(0.05)
                         f.write(chunk)
                         done += len(chunk)
                         if progress and total:
@@ -141,7 +141,7 @@ class DownloadJob:
                             if self.stopped:
                                 return
                             while self.paused:
-                                pass
+                                time.sleep(0.05)
                             f.write(chunk)
                             with lock:
                                 done_bytes[i] += len(chunk)

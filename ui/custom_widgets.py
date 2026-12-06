@@ -1,12 +1,13 @@
 """Custom-painted widgets for the Reelio UI.
 
-SpeedProgressBar draws its own rounded capsule with a neon gradient fill
-(no QProgressBar), showing "{pct}%  |  {speed} MB/s" inside the bar.
+SpeedProgressBar draws its own rounded bar with a neon gradient fill
+(cyan -> hot pink), showing "{pct}%  |  {speed} MB/s" in small white text.
 """
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QLinearGradient, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QDialog,
     QFormLayout,
@@ -14,13 +15,18 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QSizePolicy,
     QSpinBox,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from core.queue import human_size
+from ui.icons import get_pixmap
 from ui.languages import ENGLISH
 
 VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".avi", ".mov", ".flv", ".wmv")
@@ -31,24 +37,55 @@ COMPRESSED_EXTS = (".zip", ".rar", ".7z", ".tar", ".gz", ".iso", ".bz2")
 
 
 def category_for(filename: str):
-    """Map a file name to (emoji icon, lowercase category label)."""
+    """Map a file name to (icon name, lowercase category label).
+
+    The icon name is a stem in ui/assets/icons and is resolved with
+    ui.icons.get_icon / get_pixmap; the label is the key used by the
+    sidebar category filter.
+    """
     name = (filename or "").lower()
     for ext in VIDEO_EXTS:
         if name.endswith(ext):
-            return "🎬", "video"
+            return "video", "video"
     for ext in PICTURE_EXTS:
         if name.endswith(ext):
-            return "🖼", "pictures"
+            return "picture", "pictures"
     for ext in MUSIC_EXTS:
         if name.endswith(ext):
-            return "🎵", "music"
+            return "music", "music"
     for ext in PROGRAM_EXTS:
         if name.endswith(ext):
-            return "💽", "programs"
+            return "program", "programs"
     for ext in COMPRESSED_EXTS:
         if name.endswith(ext):
-            return "🗜", "compressed"
-    return "📄", "other"
+            return "compressed", "compressed"
+    return "document", "other"
+
+
+class WidgetCellDelegate(QStyledItemDelegate):
+    """Painter that hides item text in columns drawn by a cell widget.
+
+    The table keeps its model text (the raw URL / status / progress, which
+    dialogs and tests read), but the visible pixels come from the child
+    widgets. Without this the model text would show through the transparent
+    cards as a ghosted duplicate line.
+    """
+
+    def __init__(self, widget_columns, parent=None):
+        super().__init__(parent)
+        self._widget_columns = set(widget_columns)
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        if index.column() in self._widget_columns:
+            opt.text = ""
+        style = (
+            opt.widget.style() if opt.widget is not None else QApplication.style()
+        )
+        style.drawControl(
+            QStyle.ControlElement.CE_ItemViewItem, opt, painter, opt.widget
+        )
 
 
 class ElidedLabel(QLabel):
@@ -79,55 +116,63 @@ class ElidedLabel(QLabel):
 class JobCard(QWidget):
     """First-column card: category icon, bold file name, URL as muted subtext."""
 
-    def __init__(self, url: str, name: str, icon: str = "📄", parent=None):
+    def __init__(self, url: str, name: str, icon: str = "document", parent=None):
         super().__init__(parent)
         self.setAttribute(Qt.WA_StyledBackground, False)
         self.setToolTip(url)
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(4, 2, 4, 2)
-        lay.setSpacing(1)
+        lay.setContentsMargins(6, 2, 4, 2)
+        lay.setSpacing(0)
         name_row = QHBoxLayout()
         name_row.setContentsMargins(0, 0, 0, 0)
-        name_row.setSpacing(6)
-        self.icon_label = QLabel(icon)
+        name_row.setSpacing(7)
+        self.icon_label = QLabel()
         self.icon_label.setObjectName("fileIcon")
+        self.icon_label.setPixmap(get_pixmap(icon, 16))
+        self.icon_label.setFixedSize(16, 16)
+        self.icon_label.setScaledContents(True)
         self.name_label = QLabel(name)
         self.name_label.setObjectName("fileName")
+        self.name_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         self.url_label = ElidedLabel(url)
         self.url_label.setObjectName("fileUrl")
+        self.url_label.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)
         # Tooltips don't inherit to child widgets — set them explicitly so
         # hovering anywhere on the card reveals the full URL (and name).
         self.icon_label.setToolTip(url)
         self.name_label.setToolTip(name)
         self.url_label.setToolTip(url)
-        name_row.addWidget(self.icon_label)
+        name_row.addWidget(self.icon_label, 0, Qt.AlignVCenter)
         name_row.addWidget(self.name_label, 1)
+        lay.addStretch(1)
         lay.addLayout(name_row)
         lay.addWidget(self.url_label)
+        lay.addStretch(1)
 
 
+# Neon Cyber status palette: cyan downloading, green done, pink failed.
 STATUS_DISPLAY = {
-    "done": ("✔ Finished", "#22c55e"),
-    "running": ("⬇ Downloading", "#3b82f6"),
-    "paused": ("⏸ Paused", "#f59e0b"),
-    "pending": ("🕘 In Queue", "#a1a1aa"),
-    "failed": ("✖ Failed", "#ef4444"),
-    "cancelled": ("⊘ Cancelled", "#71717a"),
+    "done": ("Finished", "#00FF7F"),
+    "running": ("Downloading", "#66FCF1"),
+    "paused": ("Paused", "#F5B14C"),
+    "pending": ("In Queue", "#8B93A1"),
+    "failed": ("Failed", "#FF007F"),
+    "cancelled": ("Cancelled", "#5A6270"),
 }
 
 
 class StatusBadge(QLabel):
-    """Colored status chip: '✔ Finished', '⬇ Downloading', etc."""
+    """Colored status chip drawn from STATUS_DISPLAY's neon palette."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.set_status("pending")
 
     def set_status(self, raw: str):
-        text, color = STATUS_DISPLAY.get(raw, (raw, "#a1a1aa"))
+        text, color = STATUS_DISPLAY.get(raw, (raw, "#8B93A1"))
         self.setText(text)
         self.setStyleSheet(
-            f"color: {color}; background: transparent; font-weight: 600;"
+            "color: %s; background: transparent; font-weight: 700;" % color
         )
 
 
@@ -294,17 +339,23 @@ class DownloadDialog(QDialog):
 
 
 class SpeedProgressBar(QWidget):
-    """Custom-painted capsule bar with a neon gradient fill.
+    """Custom-painted progress bar with an emerald gradient fill.
 
     set_progress(pct, speed_bps) — pct 0..100, speed in bytes per second
     (rendered as MB/s). Pass speed_bps=None to keep the current speed.
     """
 
+    # Deep neutral track so the emerald fill reads as the only bright thing
+    # in the row; the old cyan-to-pink sweep fought the Neon Cyber chrome.
+    BG = QColor("#1A1C23")
+    LEFT = QColor("#11998E")
+    RIGHT = QColor("#38EF7D")
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self._pct = 0
         self._speed_bps = 0.0
-        self.setMinimumHeight(24)
+        self.setMinimumHeight(22)
         self.setMinimumWidth(150)
 
     def set_progress(self, pct=None, speed_bps=None):
@@ -320,34 +371,44 @@ class SpeedProgressBar(QWidget):
     def paintEvent(self, event):
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        r = self.rect().adjusted(1, 3, -1, -3)
+        r = self.rect().adjusted(1, 4, -1, -4)
         capsule = QRectF(r)
-        radius = capsule.height() / 2.0
+        radius = 4.0
         path = QPainterPath()
         path.addRoundedRect(capsule, radius, radius)
 
+        # Background track.
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#1c1c22"))
+        p.setBrush(self.BG)
         p.drawPath(path)
 
         if self._pct > 0:
-            width = max(capsule.width() * self._pct / 100.0, capsule.height())
+            width = max(capsule.width() * self._pct / 100.0, radius * 2)
             fill = QRectF(capsule.x(), capsule.y(), width, capsule.height())
-            grad = QLinearGradient(fill.topLeft(), fill.topRight())
-            grad.setColorAt(0.0, QColor("#22d3ee"))
-            grad.setColorAt(0.5, QColor("#3b82f6"))
-            grad.setColorAt(1.0, QColor("#a855f7"))
+            grad = QLinearGradient(capsule.topLeft(), capsule.topRight())
+            grad.setColorAt(0.0, self.LEFT)
+            grad.setColorAt(1.0, self.RIGHT)
+
+            # Soft outer glow so a running download visibly "lights up".
+            glow = QColor(self.LEFT)
+            glow.setAlpha(38)
+            p.setBrush(QBrush(glow))
+            p.drawRoundedRect(
+                capsule.adjusted(-1.5, -1.5, 1.5, 1.5), radius + 1.5, radius + 1.5
+            )
+
             p.setBrush(QBrush(grad))
             p.save()
-            p.setClipPath(path)  # keeps the left edge rounded at any width
+            p.setClipPath(path)  # keeps the left edge square at any width
             p.drawRect(fill)
             p.restore()
 
         font = QFont(self.font())
-        font.setPixelSize(10)
+        # 8pt bold: readable inside the 22px row without crowding the fill.
+        font.setPointSizeF(8.0)
         font.setBold(True)
         p.setFont(font)
-        p.setPen(QPen(QColor("#fafafa")))
+        p.setPen(QPen(QColor("#FFFFFF")))
         text = f"{self._pct}%  |  {self.speed_mb_s():.1f} MB/s"
         text_rect = capsule.adjusted(8, 0, -8, 0)
         p.drawText(text_rect, Qt.AlignVCenter | Qt.AlignHCenter, text)
@@ -373,8 +434,8 @@ class SpeedSparkline(QWidget):
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
         r = QRectF(self.rect()).adjusted(1, 1, -1, -1)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor("#1c1c22"))
-        p.drawRoundedRect(r, 8, 8)
+        p.setBrush(QColor("#12141A"))
+        p.drawRoundedRect(r, 6, 6)
 
         if len(self._samples) < 2:
             return
@@ -389,8 +450,8 @@ class SpeedSparkline(QWidget):
             points.append(QPointF(x, y))
 
         grad = QLinearGradient(r.topLeft(), r.topRight())
-        grad.setColorAt(0.0, QColor("#22d3ee"))
-        grad.setColorAt(1.0, QColor("#a855f7"))
+        grad.setColorAt(0.0, QColor("#66FCF1"))
+        grad.setColorAt(1.0, QColor("#FF007F"))
         pen = QPen(QBrush(grad), 1.8)
         pen.setCapStyle(Qt.RoundCap)
         p.setPen(pen)
@@ -401,9 +462,9 @@ class SpeedSparkline(QWidget):
         area.append(QPointF(points[-1].x(), r.bottom() - 1))
         area.append(QPointF(points[0].x(), r.bottom() - 1))
         fill_grad = QLinearGradient(r.topLeft(), r.bottomLeft())
-        top = QColor("#3b82f6")
+        top = QColor("#66FCF1")
         top.setAlpha(60)
-        bottom = QColor("#3b82f6")
+        bottom = QColor("#66FCF1")
         bottom.setAlpha(0)
         fill_grad.setColorAt(0.0, top)
         fill_grad.setColorAt(1.0, bottom)

@@ -103,7 +103,11 @@ class SettingsDialog(QDialog):
         }
 
     def _on_save(self):
-        cfg = self.values()
+        # Merge into the persisted config instead of replacing it: keys this
+        # dialog does not own (license_key, license_activated_at) must survive
+        # a settings save, otherwise users would be asked for their key again.
+        cfg = load_config()
+        cfg.update(self.values())
         save_config(cfg)
         self.settings_saved.emit(cfg)
         self.accept()

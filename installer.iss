@@ -10,6 +10,7 @@ AppPublisher=Reelio
 DefaultDirName={autopf}\Reelio
 DefaultGroupName=Reelio
 DisableProgramGroupPage=yes
+SetupIconFile=ui\assets\reelio.ico
 UninstallDisplayIcon={app}\Reelio.exe
 OutputBaseFilename=Reelio_Setup
 Compression=lzma2
@@ -25,9 +26,14 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; \
 [Files]
 Source: "dist\Reelio\*"; DestDir: "{app}"; \
     Flags: recursesubdirs createallsubdirs
+; The browser extension ships next to the app so it can be loaded unpacked
+; from chrome://extensions or edge://extensions.
+Source: "extension\*"; DestDir: "{app}\extension"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{group}\Reelio"; Filename: "{app}\Reelio.exe"
+Name: "{group}\Browser extension (load unpacked)"; Filename: "{app}\extension"
 Name: "{autodesktop}\Reelio"; Filename: "{app}\Reelio.exe"; Tasks: desktopicon
 
 [Run]
