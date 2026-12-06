@@ -177,6 +177,16 @@ ENGLISH = {
     "activation_clipboard_empty": (
         "The clipboard is empty — copy your key first."
     ),
+    # auto update prompt
+    "update_available_title": "Update Available!",
+    "update_available_msg": (
+        "A new version of Reelio ({version}) is available. "
+        "Do you want to download it now?"
+    ),
+    "btn_update_now": "Download & Install",
+    "btn_later": "Later",
+    "downloading_update": "Downloading update… {percent}%",
+    "update_failed": "Could not download the update: {error}",
 }
 
 BENGALI = {
@@ -349,4 +359,14 @@ BENGALI = {
     "activation_clipboard_empty": (
         "ক্লিপবোর্ড খালি — আগে আপনার কী কপি করুন।"
     ),
+    # auto update prompt
+    "update_available_title": "আপডেট পাওয়া গেছে!",
+    "update_available_msg": (
+        "রিলিওর একটি নতুন সংস্করণ ({version}) এসেছে। "
+        "এখনই ডাউনলোড করে ইনস্টল করবেন?"
+    ),
+    "btn_update_now": "ডাউনলোড ও ইনস্টল",
+    "btn_later": "পরে",
+    "downloading_update": "আপডেট ডাউনলোড হচ্ছে… {percent}%",
+    "update_failed": "আপডেট ডাউনলোড করা যায়নি: {error}",
 }

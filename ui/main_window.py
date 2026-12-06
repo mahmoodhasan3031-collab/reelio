@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtWidgets import QInputDialog
 
+from core import updater
 from core.media import get_playlist_urls
 from core.queue import Queue
 from core.server import LocalServer
@@ -52,6 +53,7 @@ from ui.grabber_dialog import GrabberDialog
 from ui.icons import get_icon, get_pixmap
 from ui.settings_dialog import SettingsDialog, load_config
 from ui.themes import DARK_QSS, LIGHT_QSS
+from ui.update_dialog import UpdateDialog
 
 ENGINE_A_EXTENSIONS = (
     ".mp4",
@@ -238,6 +240,8 @@ class MainWindow(QMainWindow):
     url_received = Signal(str)
     # (url, quality, kind) when the extension sends explicit options.
     download_received = Signal(str, str, str)
+    # Emitted from the update-check thread with the newer release payload.
+    update_found = Signal(object)
 
     def __init__(self):
         super().__init__()
@@ -300,6 +304,11 @@ class MainWindow(QMainWindow):
         except OSError as e:
             self.server = None
             self.status_label.setText(self.t("server_unavailable").format(error=e))
+
+        # Silent GitHub Releases check: a short delay lets the window paint
+        # first, and the HTTP call itself runs off the GUI thread.
+        self.update_found.connect(self._show_update_dialog)
+        QTimer.singleShot(2500, self._check_updates_async)
 
     # ---- i18n -----------------------------------------------------------
 
@@ -441,7 +450,7 @@ class MainWindow(QMainWindow):
         tree.itemClicked.connect(self._on_filter_clicked)
         self._rebuild_tree()
 
-        version = QLabel("v1.0.0")
+        version = QLabel(f"v{updater.CURRENT_VERSION}")
         version.setObjectName("version")
         side.addWidget(version)
         return self.sidebar
@@ -730,6 +739,21 @@ class MainWindow(QMainWindow):
         """Enqueue a job without starting it; the queue manages concurrency."""
         _, jid = self._create_job_row(url, is_audio=is_audio, quality=quality)
         return jid
+
+    # ---- auto update -------------------------------------------------
+
+    def _check_updates_async(self):
+        threading.Thread(target=self._check_updates, daemon=True).start()
+
+    def _check_updates(self):
+        # Runs on a worker thread; only emits, never touches widgets.
+        info = updater.check_for_updates()
+        if info:
+            self.update_found.emit(info)
+
+    def _show_update_dialog(self, info: dict):
+        dlg = UpdateDialog(info, self.lang, self)
+        dlg.exec()
 
     # ---- browser extension bridge ------------------------------------
 

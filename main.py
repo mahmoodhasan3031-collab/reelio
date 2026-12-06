@@ -4,6 +4,7 @@ from pathlib import Path
 from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
+from core.updater import CURRENT_VERSION
 from ui.icons import get_icon
 from ui.main_window import MainWindow
 
@@ -48,6 +49,8 @@ def main():
     _set_app_user_model_id()
 
     app = QApplication(sys.argv)
+    app.setApplicationName("Reelio")
+    app.setApplicationVersion(CURRENT_VERSION)
     # Fusion gives the QSS themes a consistent base across Windows styles.
     app.setStyle("Fusion")
     # Brand mark for the taskbar, Alt-Tab and window chrome.
