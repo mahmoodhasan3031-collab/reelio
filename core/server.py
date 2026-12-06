@@ -1,10 +1,15 @@
 """Tiny local HTTP server the Reelio browser extension talks to.
 
-Listens on 127.0.0.1:<port> on a daemon thread. A GET to /add?url=<url>
-invokes the registered callback with the URL; /ping answers "ok" so the
-extension (or curl) can check the app is running.
+Listens on 127.0.0.1:<port> on a daemon thread.
+
+    GET /ping                        -> "ok"
+    GET /add?url=<url>[&quality=..][&kind=..] -> "queued"
+    GET /status                      -> JSON snapshot of the queue
+
+The extension is built for these endpoints; keep them small and stable.
 """
 
+import json
 import socket
 import threading
 import urllib.parse
@@ -28,8 +33,20 @@ class _ExclusiveServer(ThreadingHTTPServer):
 
 
 class LocalServer:
-    def __init__(self, on_url, host: str = "127.0.0.1", port: int = 8765):
+    def __init__(
+        self,
+        on_url,
+        host: str = "127.0.0.1",
+        port: int = 8765,
+        status_provider=None,
+        on_download=None,
+    ):
+        """on_url(url) handles plain adds; on_download(url, quality, kind) is
+        used when the extension sends explicit options; status_provider()
+        returns the queue snapshot for /status."""
         self.on_url = on_url
+        self.on_download = on_download
+        self.status_provider = status_provider
         self.host = host
         self.port = port
         self._server = None
@@ -43,11 +60,15 @@ class LocalServer:
             def log_message(self, *args):
                 pass
 
-            def _reply(self, code: int, text: str):
+            def _reply(self, code: int, text: str, content_type: str = "text/plain; charset=utf-8"):
                 body = text.encode("utf-8")
                 self.send_response(code)
-                self.send_header("Content-Type", "text/plain; charset=utf-8")
+                self.send_header("Content-Type", content_type)
                 self.send_header("Content-Length", str(len(body)))
+                # The extension may be loaded in Chrome or Edge; both send
+                # an extension origin, so allow it explicitly.
+                self.send_header("Access-Control-Allow-Origin", "*")
+                self.send_header("Cache-Control", "no-store")
                 self.end_headers()
                 self.wfile.write(body)
 
@@ -56,14 +77,33 @@ class LocalServer:
                 if parsed.path == "/ping":
                     self._reply(200, "ok")
                     return
+                if parsed.path == "/status":
+                    payload = {"ok": True, "version": "1.0.0", "jobs": []}
+                    if outer.status_provider is not None:
+                        try:
+                            payload["jobs"] = outer.status_provider() or []
+                        except Exception as e:
+                            payload["ok"] = False
+                            payload["error"] = str(e)
+                    self._reply(
+                        200,
+                        json.dumps(payload, ensure_ascii=False),
+                        "application/json; charset=utf-8",
+                    )
+                    return
                 if parsed.path == "/add":
                     query = urllib.parse.parse_qs(parsed.query)
                     url = (query.get("url") or [""])[0].strip()
                     if not url:
                         self._reply(400, "missing url")
                         return
+                    quality = (query.get("quality") or [""])[0].strip()
+                    kind = (query.get("kind") or [""])[0].strip()
                     try:
-                        outer.on_url(url)
+                        if outer.on_download is not None:
+                            outer.on_download(url, quality, kind)
+                        else:
+                            outer.on_url(url)
                     except Exception as e:  # never leak a 500-less failure
                         self._reply(500, f"error: {e}")
                         return

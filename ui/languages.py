@@ -33,12 +33,12 @@ ENGLISH = {
     "col_time": "Time Left",
     "col_actions": "Actions",
     # status words (shown as colored chips in the table and sidebar tree)
-    "status_running": "⬇ Downloading",
-    "status_done": "✔ Finished",
-    "status_paused": "⏸ Paused",
-    "status_pending": "🕘 In Queue",
-    "status_failed": "✖ Failed",
-    "status_cancelled": "⊘ Cancelled",
+    "status_running": "Downloading",
+    "status_done": "Finished",
+    "status_paused": "Paused",
+    "status_pending": "In Queue",
+    "status_failed": "Failed",
+    "status_cancelled": "Cancelled",
     # bottom bar / status messages
     "total_speed": "Total Speed",
     "ready": "Ready",
@@ -50,12 +50,19 @@ ENGLISH = {
     "paused_all": "Paused all running jobs",
     "deleted": "Deleted selected job",
     "server_unavailable": "Local server unavailable ({error})",
+    "extension_added": "Added from the browser extension",
     # audio preference prompt
     "prompt_title": "Reelio",
-    "prompt_question": "Download as Video, Audio, or Thumbnail?",
-    "download_video": "Video (MP4)",
-    "download_audio": "Audio (MP3)",
-    "download_thumbnail": "Thumbnail",
+    # YouTube quality picker
+    "quality_title": "Download quality",
+    "quality_prompt": "Choose a video quality, or keep only the audio track.",
+    "quality_best": "Best (1080p)",
+    "quality_1080": "1080p",
+    "quality_720": "720p",
+    "quality_480": "480p",
+    "quality_360": "360p",
+    "quality_audio": "Audio only (MP3)",
+    "quality_thumbnail": "Thumbnail (JPG)",
     "reconnecting": "Reconnecting...",
     # playlist expansion
     "playlist_prompt": "Playlist detected with {n} videos. Add all to queue?",
@@ -88,7 +95,7 @@ ENGLISH = {
     "proxy_cleared": "Proxy cleared (direct connection)",
     "settings_proxy": "Proxy (empty = direct)",
     # scheduled status
-    "status_scheduled": "⏰ Scheduled",
+    "status_scheduled": "Scheduled",
     # per-download details dialog
     "tab_status": "Download status",
     "tab_limiter": "Speed Limiter",
@@ -99,8 +106,8 @@ ENGLISH = {
     "lbl_rate": "Transfer rate:",
     "lbl_time": "Time left:",
     "lbl_resume": "Resume capability:",
-    "dlg_pause": "⏸ Pause",
-    "dlg_cancel": "✖ Cancel",
+    "dlg_pause": "Pause",
+    "dlg_cancel": "Cancel",
     "dlg_close": "Close",
     "dlg_show_details": "Show details >>",
     "dlg_hide_details": "Hide details <<",
@@ -134,6 +141,42 @@ ENGLISH = {
     "cat_music": "Music",
     "cat_programs": "Programs",
     "cat_compressed": "Compressed",
+    # licence activation gate
+    "activation_title": "Reelio Activation",
+    "activation_app": "Reelio",
+    "activation_tagline": "Download manager for Windows",
+    "activation_welcome": (
+        "Welcome to Reelio! Please enter your license key to continue."
+    ),
+    "activation_how": (
+        "Reelio is a licensed app: one key unlocks it on up to 3 devices. "
+        "Your key looks like REELIO1.xxxxxx and stays valid until the "
+        "license expiry date."
+    ),
+    "activation_key_label": "LICENSE KEY",
+    "activation_placeholder": "REELIO1.xxxxxx",
+    "activation_paste": "Copy from Clipboard",
+    "activation_buy": "Buy License",
+    "activation_activate": "Activate",
+    "activation_quit": "Quit",
+    "activation_error_empty": "Please enter your license key.",
+    "activation_error_invalid": (
+        "Invalid key. Please check and try again."
+    ),
+    "activation_error_format": (
+        "That does not look like a Reelio key — it should start with "
+        "REELIO1. and contain three parts."
+    ),
+    "activation_error_expired": (
+        "This license key has expired. Please get a renewed key."
+    ),
+    "activation_error_device_limit": (
+        "This key is already active on 3 devices. Contact support to free "
+        "a slot."
+    ),
+    "activation_clipboard_empty": (
+        "The clipboard is empty — copy your key first."
+    ),
 }
 
 BENGALI = {
@@ -165,12 +208,12 @@ BENGALI = {
     "col_time": "বাকি সময়",
     "col_actions": "কার্যক্রম",
     # status words
-    "status_running": "⬇ ডাউনলোড হচ্ছে",
-    "status_done": "✔ সম্পন্ন",
-    "status_paused": "⏸ বিরতি",
-    "status_pending": "🕘 অপেক্ষমাণ",
-    "status_failed": "✖ ব্যর্থ",
-    "status_cancelled": "⊘ বাতিল",
+    "status_running": "ডাউনলোড হচ্ছে",
+    "status_done": "সম্পন্ন",
+    "status_paused": "বিরতি",
+    "status_pending": "অপেক্ষমাণ",
+    "status_failed": "ব্যর্থ",
+    "status_cancelled": "বাতিল",
     # bottom bar / status messages
     "total_speed": "মোট গতি",
     "ready": "প্রস্তুত",
@@ -182,12 +225,19 @@ BENGALI = {
     "paused_all": "সব চলমান কাজ বিরতি দেওয়া হয়েছে",
     "deleted": "নির্বাচিত কাজ মুছে ফেলা হয়েছে",
     "server_unavailable": "লোকাল সার্ভার উপলব্ধ নয় ({error})",
+    "extension_added": "ব্রাউজার এক্সটেনশন থেকে যোগ হয়েছে",
     # audio preference prompt
     "prompt_title": "রিলিও",
-    "prompt_question": "ভিডিও, অডিও নাকি থাম্বনেইল হিসেবে ডাউনলোড করবেন?",
-    "download_video": "ভিডিও (MP4)",
-    "download_audio": "অডিও (MP3)",
-    "download_thumbnail": "থাম্বনেইল",
+    # YouTube quality picker
+    "quality_title": "ডাউনলোডের মান",
+    "quality_prompt": "ভিডিওর মান বেছে নিন, অথবা শুধু অডিও ট্র্যাক রাখুন।",
+    "quality_best": "সেরা (1080p)",
+    "quality_1080": "1080p",
+    "quality_720": "720p",
+    "quality_480": "480p",
+    "quality_360": "360p",
+    "quality_audio": "শুধু অডিও (MP3)",
+    "quality_thumbnail": "থাম্বনেইল (JPG)",
     "reconnecting": "পুনরায় সংযোগ করছে...",
     # playlist expansion
     "playlist_prompt": "প্লেলিস্ট শনাক্ত হয়েছে — {n}টি ভিডিও। সবগুলো সারিতে যোগ করবেন?",
@@ -220,7 +270,7 @@ BENGALI = {
     "proxy_cleared": "প্রক্সি মুছে ফেলা হয়েছে (সরাসরি সংযোগ)",
     "settings_proxy": "প্রক্সি (খালি = সরাসরি)",
     # scheduled status
-    "status_scheduled": "⏰ নির্ধারিত",
+    "status_scheduled": "নির্ধারিত",
     # per-download details dialog
     "tab_status": "ডাউনলোড অবস্থা",
     "tab_limiter": "স্পিড লিমিটার",
@@ -231,8 +281,8 @@ BENGALI = {
     "lbl_rate": "স্থানান্তর হার:",
     "lbl_time": "বাকি সময়:",
     "lbl_resume": "রিজিউম সমর্থন:",
-    "dlg_pause": "⏸ বিরতি",
-    "dlg_cancel": "✖ বাতিল",
+    "dlg_pause": "বিরতি",
+    "dlg_cancel": "বাতিল",
     "dlg_close": "বন্ধ করুন",
     "dlg_show_details": "বিস্তারিত দেখুন >>",
     "dlg_hide_details": "বিস্তারিত লুকান <<",
@@ -266,4 +316,37 @@ BENGALI = {
     "cat_music": "মিউজিক",
     "cat_programs": "প্রোগ্রাম",
     "cat_compressed": "সংকুচিত",
+    # licence activation gate
+    "activation_title": "রিলিও অ্যাক্টিভেশন",
+    "activation_app": "রিলিও",
+    "activation_tagline": "উইন্ডোজের জন্য ডাউনলোড ম্যানেজার",
+    "activation_welcome": (
+        "রিলিওতে স্বাগতম! চালিয়ে যেতে আপনার লাইসেন্স কী দিন।"
+    ),
+    "activation_how": (
+        "রিলিও একটি লাইসেন্সযুক্ত অ্যাপ: আপনার কী সর্বোচ্চ ৩টি ডিভাইসে "
+        "এই কপিটি চালু করবে। কী দেখতে হয় REELIO1.xxxxxx এর মতো।"
+    ),
+    "activation_key_label": "লাইসেন্স কী",
+    "activation_placeholder": "REELIO1.xxxxxx",
+    "activation_paste": "ক্লিপবোর্ড থেকে নিন",
+    "activation_buy": "লাইসেন্স কিনুন",
+    "activation_activate": "সক্রিয় করুন",
+    "activation_quit": "বন্ধ করুন",
+    "activation_error_empty": "অনুগ্রহ করে আপনার লাইসেন্স কী দিন।",
+    "activation_error_invalid": (
+        "কীটি সঠিক নয়। যাচাই করে আবার চেষ্টা করুন।"
+    ),
+    "activation_error_format": (
+        "এটি রিলিওর কী-এর মতো দেখাচ্ছে না — শুরুতে REELIO1. থাকতে হবে।"
+    ),
+    "activation_error_expired": (
+        "এই লাইসেন্স কী-এর মেয়াদ শেষ। নতুন কী নিন।"
+    ),
+    "activation_error_device_limit": (
+        "এই কী ইতিমধ্যে ৩টি ডিভাইসে সক্রিয়। সহায়তার জন্য যোগাযোগ করুন।"
+    ),
+    "activation_clipboard_empty": (
+        "ক্লিপবোর্ড খালি — আগে আপনার কী কপি করুন।"
+    ),
 }

@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=400, initial-scale=1" />
+    <title>Reelio</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body data-theme="dark">
+    <header class="top">
+      <div class="brand">
+        <span class="logo">R</span>
+        <span class="name">Reelio</span>
+        <span class="tag">bridge</span>
+      </div>
+      <div class="top-right">
+        <span id="conn" class="conn" title="Reelio app status">
+          <i class="dot"></i><span id="connText">Checking…</span>
+        </span>
+        <button id="btnOptions" class="icon" title="Settings">⚙</button>
+      </div>
+    </header>
+
+    <div id="offline" class="banner hidden">
+      <span>Reelio is not running — links are saved and sent when it starts.</span>
+      <button id="btnRetry" class="mini">Retry</button>
+    </div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="media" role="tab">
+        Media <span id="mediaCount" class="badge">0</span>
+      </button>
+      <button class="tab" data-tab="queue" role="tab">
+        Queue <span id="queueCount" class="badge">0</span>
+      </button>
+    </nav>
+
+    <main>
+      <section id="tab-media" class="panel active">
+        <div class="page">
+          <div class="page-title" id="pageTitle">Reading page…</div>
+          <div class="page-host" id="pageHost"></div>
+        </div>
+
+        <div class="list-head">
+          <label class="check">
+            <input type="checkbox" id="checkAll" />
+            <span>Select all</span>
+          </label>
+          <button id="btnRescan" class="link">Rescan</button>
+        </div>
+
+        <ul id="mediaList" class="list"></ul>
+        <div id="mediaEmpty" class="empty">No downloadable media on this page.</div>
+
+        <div class="sendbar">
+          <select id="quality" title="Download quality"></select>
+          <button id="btnSend" class="primary">Send</button>
+          <button id="btnCopy" class="ghost" title="Copy selected links">Copy</button>
+        </div>
+      </section>
+
+      <section id="tab-queue" class="panel">
+        <div class="queue-head">
+          <span>Live in Reelio</span>
+          <span id="queueSpeed" class="speed">—</span>
+        </div>
+        <ul id="queueList" class="list queue"></ul>
+        <div id="queueEmpty" class="empty">Nothing downloading right now.</div>
+
+        <div id="pendingBox" class="pending hidden">
+          <div><strong id="pendingCount">0</strong> link(s) waiting for the app</div>
+          <button id="btnFlush" class="mini">Send now</button>
+        </div>
+
+        <div class="queue-foot">
+          <span id="appVersion">Reelio app</span>
+          <button id="btnOptions2" class="link">Settings</button>
+        </div>
+      </section>
+    </main>
+
+    <footer class="bottom">
+      <button id="btnSendPage" class="ghost">Send page link</button>
+      <button id="btnSendLinks" class="ghost">All page links</button>
+    </footer>
+
+    <div id="toast" class="toast"></div>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

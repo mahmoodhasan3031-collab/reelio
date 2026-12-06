@@ -7,6 +7,10 @@ Output: dist/Reelio/Reelio.exe  (ship the whole dist/Reelio/ folder)
 tools/bin (ffmpeg, ffprobe, deno) is bundled into _internal/tools/bin,
 which is exactly where ui/main_window.py's PATH bootstrap looks for it
 in a frozen onedir build.
+
+The Neon Cyber SVG icon set is bundled into _internal/ui/assets, which is
+where ui/icons.py resolves Path(__file__).parent / "assets" / "icons".
+Without it the frozen app silently falls back to empty (blank) icons.
 """
 from PyInstaller.utils.hooks import collect_submodules
 
@@ -16,6 +20,7 @@ a = Analysis(
     binaries=[],
     datas=[
         ("tools/bin", "tools/bin"),
+        ("ui/assets", "ui/assets"),
     ],
     # yt-dlp discovers extractor modules dynamically at runtime, so the
     # static analysis cannot see them — collect them explicitly.
@@ -39,6 +44,9 @@ exe = EXE(
     strip=False,
     upx=False,
     console=False,
+    # Embeds the brand icon in Reelio.exe itself, which is what Explorer,
+    # the taskbar and the installer shortcuts read.
+    icon="ui/assets/reelio.ico",
     disable_windowed_traceback=False,
     argv_emulation=False,
     target_arch=None,

@@ -1,4 +1,5 @@
 import os
+import threading
 import time
 from datetime import datetime
 from pathlib import Path
@@ -9,8 +10,11 @@ os.environ["PATH"] = (
     + str(Path(__file__).resolve().parent.parent / "tools" / "bin")
 )
 
-from PySide6.QtCore import QDateTime, Qt, QTimer, Signal
+from PySide6.QtCore import QDateTime, QEvent, QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
+    QCheckBox,
+    QComboBox,
     QDateTimeEdit,
     QDialog,
     QFrame,
@@ -41,9 +45,11 @@ from ui.custom_widgets import (
     SpeedProgressBar,
     SpeedSparkline,
     StatusBadge,
+    WidgetCellDelegate,
     category_for,
 )
 from ui.grabber_dialog import GrabberDialog
+from ui.icons import get_icon, get_pixmap
 from ui.settings_dialog import SettingsDialog, load_config
 from ui.themes import DARK_QSS, LIGHT_QSS
 
@@ -66,13 +72,62 @@ STATUS_KEYS = ["running", "done", "paused", "pending", "failed", "cancelled"]
 CATEGORY_KEYS = ["video", "pictures", "music", "programs", "compressed"]
 GROUP_FILTERS = ["Batch", "Playlist", "Torrent", "Site Grabber"]
 
-CATEGORY_EMOJI = {
-    "video": "🎬",
-    "pictures": "🖼",
-    "music": "🎵",
-    "programs": "💽",
-    "compressed": "🗜",
+CATEGORY_ICONS = {
+    "video": "video",
+    "pictures": "picture",
+    "music": "music",
+    "programs": "program",
+    "compressed": "compressed",
 }
+
+STATUS_ICONS = {
+    "running": "downloading",
+    "done": "finished",
+    "paused": "paused",
+    "pending": "queue",
+    "failed": "failed",
+    "cancelled": "cancelled",
+}
+
+GROUP_ICONS = {
+    "batch": "batch",
+    "playlist": "playlist",
+    "torrent": "torrent",
+    "site grabber": "grabber",
+}
+
+ROW_HOVER_COLOR = "#252A36"
+
+
+class _IpLookup(QObject):
+    """One-shot background lookup of the public IP and country.
+
+    Networking never runs on the GUI thread: the result arrives via a Qt
+    signal, which is delivered through the event loop.
+    """
+
+    result = Signal(str, str)
+
+    def start(self):
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self):
+        try:
+            import httpx
+
+            resp = httpx.get(
+                "http://ip-api.com/json/",
+                params={"fields": "status,country,query"},
+                timeout=6.0,
+            )
+            data = resp.json()
+            if data.get("status") == "success":
+                self.result.emit(
+                    str(data.get("query") or "—"), str(data.get("country") or "—")
+                )
+        except Exception:
+            # Offline, blocked or rate limited: keep the em-dash placeholders.
+            pass
 
 
 def _is_youtube(url: str) -> bool:
@@ -84,10 +139,105 @@ def _valid_proxy(proxy: str) -> bool:
     return proxy.startswith(("http://", "https://", "socks5://", "socks4://"))
 
 
+class QualityDialog(QDialog):
+    """YouTube download options: resolution, audio-only, or thumbnail.
+
+    YouTube downloads are not one-size-fits-all, so this asks once per URL
+    instead of silently taking the largest stream. Cancelling returns nothing
+    and the URL stays in the input for the user to edit.
+    """
+
+    def __init__(self, lang: dict, url: str, parent=None):
+        super().__init__(parent)
+        self.lang = lang
+        self.kind = "video"
+        self.quality = "best"
+
+        self.setWindowTitle(self._t("quality_title"))
+        self.setWindowIcon(get_icon("logo"))
+        self.setMinimumWidth(430)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(22, 20, 22, 18)
+        lay.setSpacing(10)
+
+        title = QLabel(self._t("quality_title"))
+        title.setObjectName("dialogTitle")
+        lay.addWidget(title)
+
+        prompt = QLabel(self._t("quality_prompt"))
+        prompt.setWordWrap(True)
+        lay.addWidget(prompt)
+
+        url_label = QLabel(url)
+        url_label.setObjectName("dialogUrl")
+        url_label.setWordWrap(True)
+        lay.addWidget(url_label)
+
+        self.quality_combo = QComboBox()
+        for key, token in (
+            ("quality_best", "best"),
+            ("quality_1080", "1080"),
+            ("quality_720", "720"),
+            ("quality_480", "480"),
+            ("quality_360", "360"),
+        ):
+            self.quality_combo.addItem(self._t(key), token)
+        lay.addWidget(self.quality_combo)
+
+        self.audio_check = QCheckBox(self._t("quality_audio"))
+        self.audio_check.toggled.connect(self._on_audio_toggled)
+        lay.addWidget(self.audio_check)
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(8)
+        self.btn_thumb = QPushButton(self._t("quality_thumbnail"))
+        self.btn_thumb.setIcon(get_icon("picture"))
+        self.btn_cancel = QPushButton(self._t("cancel"))
+        self.btn_download = QPushButton(self._t("download"))
+        self.btn_download.setIcon(get_icon("download"))
+        self.btn_download.setDefault(True)
+        for btn in (self.btn_thumb, self.btn_cancel, self.btn_download):
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setMinimumHeight(34)
+        buttons.addWidget(self.btn_thumb)
+        buttons.addStretch(1)
+        buttons.addWidget(self.btn_cancel)
+        buttons.addWidget(self.btn_download)
+        lay.addLayout(buttons)
+
+        self.btn_download.clicked.connect(self._on_download)
+        self.btn_cancel.clicked.connect(self.reject)
+        self.btn_thumb.clicked.connect(self._on_thumbnail)
+
+    def _t(self, key: str) -> str:
+        return self.lang.get(key) or languages.ENGLISH.get(key) or key
+
+    def _on_audio_toggled(self, checked: bool):
+        # Audio-only ignores the resolution dropdown.
+        self.quality_combo.setDisabled(checked)
+
+    def _choose(self, kind: str, quality: str):
+        self.kind, self.quality = kind, quality
+        self.accept()
+
+    def _on_download(self):
+        if self.audio_check.isChecked():
+            self._choose("audio", "audio")
+        else:
+            self._choose("video", self.quality_combo.currentData() or "best")
+
+    def _on_thumbnail(self):
+        self._choose("thumbnail", "best")
+
+
 class MainWindow(QMainWindow):
     # Emitted from the local HTTP server thread; add_job runs on the GUI
     # thread via Qt's queued connection.
     url_received = Signal(str)
+    # (url, quality, kind) when the extension sends explicit options.
+    download_received = Signal(str, str, str)
 
     def __init__(self):
         super().__init__()
@@ -138,9 +288,14 @@ class MainWindow(QMainWindow):
 
         # Local HTTP server for the browser extension.
         self.url_received.connect(self.add_job)
+        self.download_received.connect(self._add_from_extension)
         self.server = None
         try:
-            self.server = LocalServer(self.url_received.emit)
+            self.server = LocalServer(
+                self.url_received.emit,
+                status_provider=self._extension_status,
+                on_download=self.download_received.emit,
+            )
             self.server.start()
         except OSError as e:
             self.server = None
@@ -159,20 +314,20 @@ class MainWindow(QMainWindow):
         """Re-read the language from config and apply it to all widgets."""
         self.lang = self._language_dict()
         self.setWindowTitle(self.t("app_title"))
-        self.btn_home.setText(f"🏠 {self.t('home')}")
+        self.btn_home.setText(self.t("home"))
         self.btn_toggle_sidebar.setToolTip(self.t("toggle_sidebar"))
-        self.btn_resume_all.setText(f"▶ {self.t('resume_all')}")
-        self.btn_stop_all.setText(f"⏹ {self.t('stop_all')}")
-        self.btn_start_all.setText(f"⏩ {self.t('start_all')}")
-        self.btn_pause_all.setText(f"⏸ {self.t('pause_all')}")
-        self.btn_delete.setText(f"🗑 {self.t('delete')}")
-        self.btn_grabber.setText(f"🌐 {self.t('site_grabber')}")
-        self.btn_settings.setText(f"⚙ {self.t('settings')}")
+        self.btn_resume_all.setText(self.t("resume_all"))
+        self.btn_stop_all.setText(self.t("stop_all"))
+        self.btn_start_all.setText(self.t("start_all"))
+        self.btn_pause_all.setText(self.t("pause_all"))
+        self.btn_delete.setText(self.t("delete"))
+        self.btn_grabber.setText(self.t("site_grabber"))
+        self.btn_settings.setText(self.t("settings"))
         self.url_input.setPlaceholderText(self.t("url_placeholder"))
         self.btn_add.setText(self.t("add"))
         self.btn_batch.setText(self.t("batch"))
-        self.btn_schedule.setText(f"⏰ {self.t('schedule')}")
-        self.btn_proxy.setText(f"🔗 {self.t('proxy')}")
+        self.btn_schedule.setText(self.t("schedule"))
+        self.btn_proxy.setText(self.t("proxy"))
         self.btn_download.setText(self.t("download"))
         for col, key in (
             (COL_NAME, "col_file_name"),
@@ -200,12 +355,14 @@ class MainWindow(QMainWindow):
         toolbar = QWidget()
         toolbar.setObjectName("toolbar")
         bar = QHBoxLayout(toolbar)
-        bar.setContentsMargins(10, 8, 10, 8)
-        bar.setSpacing(6)
+        bar.setContentsMargins(12, 8, 12, 8)
+        bar.setSpacing(4)
 
-        def tool_btn(text, checkable=False, checked=False, tooltip=None):
+        def tool_btn(icon, text, checkable=False, checked=False, tooltip=None):
             btn = QPushButton(text)
             btn.setObjectName("toolBtn")
+            btn.setIcon(get_icon(icon))
+            btn.setIconSize(QSize(16, 16))
             btn.setCheckable(checkable)
             btn.setChecked(checked)
             btn.setCursor(Qt.PointingHandCursor)
@@ -213,16 +370,22 @@ class MainWindow(QMainWindow):
                 btn.setToolTip(tooltip)
             return btn
 
-        self.btn_home = tool_btn(f"🏠 {self.t('home')}", checkable=True, checked=True)
-        self.btn_toggle_sidebar = tool_btn(
-            "☰", checkable=True, checked=True, tooltip=self.t("toggle_sidebar")
+        self.btn_home = tool_btn(
+            "home", self.t("home"), checkable=True, checked=True
         )
-        self.btn_resume_all = tool_btn(f"▶ {self.t('resume_all')}")
-        self.btn_stop_all = tool_btn(f"⏹ {self.t('stop_all')}")
-        self.btn_start_all = tool_btn(f"⏩ {self.t('start_all')}")
-        self.btn_pause_all = tool_btn(f"⏸ {self.t('pause_all')}")
-        self.btn_delete = tool_btn(f"🗑 {self.t('delete')}")
-        self.btn_grabber = tool_btn(f"🌐 {self.t('site_grabber')}")
+        self.btn_toggle_sidebar = tool_btn(
+            "menu",
+            "",
+            checkable=True,
+            checked=True,
+            tooltip=self.t("toggle_sidebar"),
+        )
+        self.btn_resume_all = tool_btn("resume", self.t("resume_all"))
+        self.btn_stop_all = tool_btn("stop", self.t("stop_all"))
+        self.btn_start_all = tool_btn("start_all", self.t("start_all"))
+        self.btn_pause_all = tool_btn("pause_all", self.t("pause_all"))
+        self.btn_delete = tool_btn("delete", self.t("delete"))
+        self.btn_grabber = tool_btn("grabber", self.t("site_grabber"))
         for b in (
             self.btn_home,
             self.btn_toggle_sidebar,
@@ -235,7 +398,7 @@ class MainWindow(QMainWindow):
         ):
             bar.addWidget(b)
         bar.addStretch(1)
-        self.btn_settings = tool_btn(f"⚙ {self.t('settings')}")
+        self.btn_settings = tool_btn("settings", self.t("settings"))
         bar.addWidget(self.btn_settings)
 
         self.btn_resume_all.clicked.connect(self.on_resume_all)
@@ -255,9 +418,18 @@ class MainWindow(QMainWindow):
         side.setContentsMargins(12, 14, 12, 12)
         side.setSpacing(8)
 
-        brand = QLabel("🎬  Reelio")
+        brand_row = QHBoxLayout()
+        brand_row.setContentsMargins(0, 0, 0, 0)
+        brand_row.setSpacing(8)
+        logo = QLabel()
+        logo.setPixmap(get_pixmap("logo", 24))
+        logo.setFixedSize(24, 24)
+        logo.setScaledContents(True)
+        brand = QLabel("Reelio")
         brand.setObjectName("brand")
-        side.addWidget(brand)
+        brand_row.addWidget(logo)
+        brand_row.addWidget(brand, 1)
+        side.addLayout(brand_row)
 
         tree = QTreeWidget()
         tree.setObjectName("sidebarTree")
@@ -279,33 +451,43 @@ class MainWindow(QMainWindow):
         tree = self.sidebar_tree
         tree.clear()
 
-        def branch(parent, text, kind=None, value=None):
+        def branch(parent, text, icon, kind=None, value=None):
             item = QTreeWidgetItem([text])
+            item.setIcon(0, get_icon(icon))
             item.setData(0, Qt.UserRole, (kind, value))
+            item.setSizeHint(0, QSize(0, 28))
             if parent is None:
                 tree.addTopLevelItem(item)
             else:
                 parent.addChild(item)
             return item
 
-        all_item = branch(None, f"📥  {self.t('tree_all')}", "all", None)
+        tree.setIconSize(QSize(16, 16))
+        all_item = branch(None, self.t("tree_all"), "home", "all", None)
 
-        cat_root = branch(None, f"🗂  {self.t('tree_categories')}")
+        cat_root = branch(None, self.t("tree_categories"), "folder")
         for key in CATEGORY_KEYS:
             branch(
                 cat_root,
-                f"{CATEGORY_EMOJI[key]}  {self.t('cat_' + key)}",
+                self.t("cat_" + key),
+                CATEGORY_ICONS[key],
                 "category",
                 key,
             )
 
-        status_root = branch(None, f"🚦  {self.t('tree_status')}")
+        status_root = branch(None, self.t("tree_status"), "queue")
         for key in STATUS_KEYS:
-            branch(status_root, self.t("status_" + key), "status", key)
+            branch(status_root, self.t("status_" + key), STATUS_ICONS[key], "status", key)
 
-        group_root = branch(None, f"👥  {self.t('tree_groups')}")
+        group_root = branch(None, self.t("tree_groups"), "batch")
         for name in GROUP_FILTERS:
-            branch(group_root, f"👥  {name}", "group", name.lower())
+            branch(
+                group_root,
+                name,
+                GROUP_ICONS.get(name.lower(), "batch"),
+                "group",
+                name.lower(),
+            )
 
         for root_item in (cat_root, status_root, group_root):
             root_item.setExpanded(True)
@@ -327,13 +509,26 @@ class MainWindow(QMainWindow):
         layout.setSpacing(12)
 
         top = QHBoxLayout()
+        top.setSpacing(8)
         self.url_input = QLineEdit()
         self.url_input.setPlaceholderText(self.t("url_placeholder"))
+        self.url_input.setMinimumHeight(36)
         self.btn_add = QPushButton(self.t("add"))
         self.btn_batch = QPushButton(self.t("batch"))
-        self.btn_schedule = QPushButton(f"⏰ {self.t('schedule')}")
-        self.btn_proxy = QPushButton(f"🔗 {self.t('proxy')}")
+        self.btn_schedule = QPushButton(self.t("schedule"))
+        self.btn_proxy = QPushButton(self.t("proxy"))
         self.btn_download = QPushButton(self.t("download"))
+        for btn, icon in (
+            (self.btn_add, "add"),
+            (self.btn_batch, "batch"),
+            (self.btn_schedule, "schedule"),
+            (self.btn_proxy, "proxy"),
+            (self.btn_download, "download"),
+        ):
+            btn.setIcon(get_icon(icon))
+            btn.setIconSize(QSize(15, 15))
+            btn.setMinimumHeight(36)
+            btn.setCursor(Qt.PointingHandCursor)
         top.addWidget(self.url_input, 1)
         top.addWidget(self.btn_add)
         top.addWidget(self.btn_batch)
@@ -357,24 +552,44 @@ class MainWindow(QMainWindow):
         self.table.setShowGrid(False)
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(45)
+        self.table.horizontalHeader().setFixedHeight(42)
+        # Columns 0-2 are painted by cell widgets; hide their model text.
+        self.table.setItemDelegate(
+            WidgetCellDelegate((COL_NAME, COL_STATUS, COL_PROGRESS), self.table)
+        )
+        self._install_row_hover()
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(COL_NAME, QHeaderView.Stretch)
-        header.setSectionResizeMode(COL_STATUS, QHeaderView.ResizeToContents)
+        header.setSectionResizeMode(COL_STATUS, QHeaderView.Fixed)
         header.setSectionResizeMode(COL_PROGRESS, QHeaderView.Fixed)
+        header.setSectionResizeMode(COL_ACTIONS, QHeaderView.Fixed)
+        self.table.setColumnWidth(COL_STATUS, 130)
         self.table.setColumnWidth(COL_PROGRESS, 200)
-        for col in (COL_SIZE, COL_RATE, COL_TIME, COL_ACTIONS):
+        self.table.setColumnWidth(COL_ACTIONS, 112)
+        for col in (COL_SIZE, COL_RATE, COL_TIME):
             header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
         layout.addWidget(self.table, 1)
 
         bottom = QHBoxLayout()
+        bottom.setSpacing(10)
         self.sparkline = SpeedSparkline()
-        self.total_speed_label = QLabel(f"{self.t('total_speed')}: 0.0 MB/s")
-        self.total_speed_label.setObjectName("totalSpeed")
+        self.ip_label = QLabel("IP: — | Country: — | Speed: 0.0 MB/s")
+        self.ip_label.setObjectName("ipLabel")
         bottom.addWidget(self.sparkline)
-        bottom.addWidget(self.total_speed_label)
         bottom.addStretch(1)
+        bottom.addWidget(self.ip_label)
         layout.addLayout(bottom)
+
+        # Public IP / country, resolved off the GUI thread.
+        self._ip = "—"
+        self._country = "—"
+        self._speed_text = "0.0 MB/s"
+        self._ip_lookup = _IpLookup(self)
+        self._ip_lookup.result.connect(self._on_ip_lookup)
+        self._ip_lookup.start()
 
         self.status_label = QLabel(self.t("ready"))
         self.status_label.setObjectName("statusLabel")
@@ -387,6 +602,59 @@ class MainWindow(QMainWindow):
         self.btn_download.clicked.connect(self.on_add_clicked)
         self.table.cellDoubleClicked.connect(self._open_job_details)
         return content
+
+    # ---- row hover ----------------------------------------------------
+
+    def _install_row_hover(self):
+        """Track the hovered row so the whole row lights up.
+
+        QSS only paints ::item:hover for cells that the view draws itself;
+        the name/status/progress columns host child widgets, so the hover
+        background is applied to the row's items instead.
+        """
+        self._hover_row = -1
+        self._hover_viewport = self.table.viewport()
+        self.table.setMouseTracking(True)
+        self._hover_viewport.setMouseTracking(True)
+        self._hover_viewport.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        # Identity check against the stored viewport: touching self.table
+        # inside the filter can run after Qt has deleted the C++ object.
+        if obj is getattr(self, "_hover_viewport", None):
+            if event.type() == QEvent.Type.MouseMove:
+                self._set_hover_row(self.table.rowAt(int(event.position().y())))
+            elif event.type() == QEvent.Type.Leave:
+                self._set_hover_row(-1)
+        return super().eventFilter(obj, event)
+
+    def _set_hover_row(self, row: int):
+        if row == self._hover_row:
+            return
+        previous, self._hover_row = self._hover_row, row
+        for r in (previous, row):
+            if r is None or r < 0 or r >= self.table.rowCount():
+                continue
+            for col in range(self.table.columnCount()):
+                item = self.table.item(r, col)
+                if item is None:
+                    continue
+                if r == row:
+                    item.setBackground(QColor(ROW_HOVER_COLOR))
+                else:
+                    item.setData(Qt.BackgroundRole, None)
+
+    # ---- status bar ---------------------------------------------------
+
+    def _on_ip_lookup(self, ip: str, country: str):
+        self._ip = ip
+        self._country = country
+        self._update_ip_label()
+
+    def _update_ip_label(self):
+        self.ip_label.setText(
+            f"IP: {self._ip} | Country: {self._country} | Speed: {self._speed_text}"
+        )
 
     # ---- sidebar filtering -------------------------------------------
 
@@ -403,6 +671,7 @@ class MainWindow(QMainWindow):
         status: str = "pending",
         is_audio: bool = False,
         is_thumbnail: bool = False,
+        quality: str = "best",
     ) -> tuple:
         """Insert the table row and enqueue the job without starting it."""
         row = self.table.rowCount()
@@ -416,7 +685,12 @@ class MainWindow(QMainWindow):
             dest = "media_download.mp4"
         proxy = (self.config.get("proxy_url") or "").strip()
         jid = self.queue.add(
-            url, dest, is_audio=is_audio, proxy=proxy, is_thumbnail=is_thumbnail
+            url,
+            dest,
+            is_audio=is_audio,
+            proxy=proxy,
+            is_thumbnail=is_thumbnail,
+            quality=quality,
         )
 
         url_item = QTableWidgetItem(url)
@@ -435,7 +709,7 @@ class MainWindow(QMainWindow):
         self.table.setCellWidget(row, COL_STATUS, StatusBadge())
         self.table.setCellWidget(row, COL_PROGRESS, SpeedProgressBar())
         self._add_action_buttons(row, jid)
-        self.table.setRowHeight(row, 58)
+        self.table.setRowHeight(row, 45)
         return row, jid
 
     def add_job(
@@ -444,28 +718,54 @@ class MainWindow(QMainWindow):
         status: str = "pending",
         is_audio: bool = False,
         is_thumbnail: bool = False,
+        quality: str = "best",
     ):
-        row, jid = self._create_job_row(url, status, is_audio, is_thumbnail)
+        row, jid = self._create_job_row(
+            url, status, is_audio, is_thumbnail, quality
+        )
         self.queue.start(jid, self._on_progress)
         return row
 
-    def queue_job(self, url: str) -> str:
+    def queue_job(self, url: str, quality: str = "best", is_audio: bool = False) -> str:
         """Enqueue a job without starting it; the queue manages concurrency."""
-        _, jid = self._create_job_row(url)
+        _, jid = self._create_job_row(url, is_audio=is_audio, quality=quality)
         return jid
+
+    # ---- browser extension bridge ------------------------------------
+
+    def _extension_status(self):
+        """Queue snapshot for the extension's /status endpoint.
+
+        Called from the local server thread, so it must only touch the queue
+        (which takes its own lock) and never any widget.
+        """
+        return self.queue.list_jobs()
+
+    def _add_from_extension(self, url: str, quality: str = "", kind: str = ""):
+        """Add a URL the extension sent with explicit quality/kind options."""
+        quality = (quality or "").strip().lower()
+        if kind == "thumbnail":
+            self.add_job(url, is_thumbnail=True)
+        elif kind == "audio" or quality == "audio":
+            self.add_job(url, is_audio=True, quality="audio")
+        else:
+            self.add_job(url, quality=quality or "best")
+        self.status_label.setText(self.t("extension_added"))
 
     def _add_action_buttons(self, row: int, jid: str):
         panel = QWidget()
         lay = QHBoxLayout(panel)
         lay.setContentsMargins(2, 0, 2, 0)
         lay.setSpacing(2)
-        for symbol, tooltip, handler in (
-            ("⏸", "Pause", self.queue.pause),
-            ("▶", "Resume", self.queue.resume),
-            ("✖", "Cancel", self.queue.cancel),
+        for icon, tooltip, handler in (
+            ("paused", "Pause", self.queue.pause),
+            ("resume", "Resume", self.queue.resume),
+            ("cancelled", "Cancel", self.queue.cancel),
         ):
-            btn = QPushButton(symbol)
+            btn = QPushButton()
             btn.setObjectName("iconBtn")
+            btn.setIcon(get_icon(icon))
+            btn.setIconSize(QSize(14, 14))
             btn.setToolTip(tooltip)
             btn.setCursor(Qt.PointingHandCursor)
             btn.setFixedSize(28, 28)
@@ -474,6 +774,11 @@ class MainWindow(QMainWindow):
         self.table.setCellWidget(row, COL_ACTIONS, panel)
 
     def update_job(self, row: int, status: str = None, progress: int = None):
+        """Update the status chip / progress bar without touching item text.
+
+        The status column is painted by StatusBadge, so writing into the
+        underlying item would stack a second label behind the chip.
+        """
         if status is not None:
             self.table.item(row, COL_STATUS).setText(status)
             badge = self.table.cellWidget(row, COL_STATUS)
@@ -493,11 +798,17 @@ class MainWindow(QMainWindow):
         if "list=" in url and self._add_playlist(url):
             self.url_input.clear()
             return
-        kind = self._ask_download_kind(url) if _is_youtube(url) else "video"
+        kind, quality = "video", "best"
+        if _is_youtube(url):
+            choice = self._ask_youtube_options(url)
+            if choice is None:
+                return  # cancelled: keep the URL in the field
+            kind, quality = choice
         self.add_job(
             url,
             is_audio=(kind == "audio"),
             is_thumbnail=(kind == "thumbnail"),
+            quality=quality,
         )
         self.url_input.clear()
 
@@ -588,23 +899,15 @@ class MainWindow(QMainWindow):
         self.status_label.setText(self.t("playlist_queued").format(n=len(urls)))
         return True
 
-    def _ask_download_kind(self, url: str) -> str:
-        """Ask Video / Audio / Thumbnail for YouTube URLs."""
-        box = QMessageBox(self)
-        box.setWindowTitle(self.t("prompt_title"))
-        box.setText(self.t("prompt_question"))
-        box.setInformativeText(url)
-        audio_btn = box.addButton(self.t("download_audio"), QMessageBox.YesRole)
-        thumb_btn = box.addButton(self.t("download_thumbnail"), QMessageBox.ActionRole)
-        video_btn = box.addButton(self.t("download_video"), QMessageBox.NoRole)
-        box.setDefaultButton(video_btn)
-        box.exec()
-        clicked = box.clickedButton()
-        if clicked is audio_btn:
-            return "audio"
-        if clicked is thumb_btn:
-            return "thumbnail"
-        return "video"
+    def _ask_youtube_options(self, url: str):
+        """Ask resolution / audio-only / thumbnail for a YouTube URL.
+
+        Returns (kind, quality) or None when the user cancels.
+        """
+        dlg = QualityDialog(self.lang, url, self)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return dlg.kind, dlg.quality
 
     def on_batch_clicked(self):
         dlg = QDialog(self)
@@ -721,13 +1024,13 @@ class MainWindow(QMainWindow):
         )
 
     def _apply_theme(self, theme):
+        # "Neon Cyber" is the app's identity, so the default (system) look is
+        # the dark theme rather than the bare native style.
         t = (theme or "system").lower()
-        if t == "dark":
-            self.setStyleSheet(DARK_QSS)
-        elif t == "light":
+        if t == "light":
             self.setStyleSheet(LIGHT_QSS)
         else:
-            self.setStyleSheet("")
+            self.setStyleSheet(DARK_QSS)
 
     # ---- progress ----------------------------------------------------------
 
@@ -750,13 +1053,13 @@ class MainWindow(QMainWindow):
             j = jobs[jid]
 
             status = j["status"]
-            status_text = status
-            if status == "failed" and j.get("error"):
-                status_text = f"failed: {j['error'][:60]}"
-            self.table.item(row, COL_STATUS).setText(status_text)
             scheduled = (
                 status == "pending" and j.get("scheduled_time", 0) > time.time()
             )
+            # Only the plain status goes into the item - never "failed: ..."
+            # appended to it. The chip renders the visible label, so the
+            # error (if any) belongs in the tooltip.
+            self.table.item(row, COL_STATUS).setText(status)
             badge = self.table.cellWidget(row, COL_STATUS)
             if isinstance(badge, StatusBadge):
                 badge.set_status(status)
@@ -764,6 +1067,7 @@ class MainWindow(QMainWindow):
                     badge.setText(self.t("status_scheduled"))
                 else:
                     badge.setText(self.t("status_" + status))
+                badge.setToolTip((j.get("error") or "")[:200])
 
             done, total = j.get("done", 0), j.get("total", 0)
             if status == "done":
@@ -802,7 +1106,6 @@ class MainWindow(QMainWindow):
                 visible = True  # grouping not implemented yet
             self.table.setRowHidden(row, not visible)
 
-        self.total_speed_label.setText(
-            f"{self.t('total_speed')}: {total_bps / 1048576:.1f} MB/s"
-        )
+        self._speed_text = f"{total_bps / 1048576:.1f} MB/s"
+        self._update_ip_label()
         self.sparkline.add_sample(total_bps)
